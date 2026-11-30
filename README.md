@@ -1,4 +1,4 @@
-# [<img src="./browser/Illegalcord.png" width="40" align="left" alt="Equicord">](https://github.com/Equicord/Equicord) Illegalcord
+# [<img src="./browser/Illegalcord.png" width="40" align="left" alt="Illegalcord">](https://github.com/ImHisako/Illegalcord) Illegalcord
 
 🌐 **Languages / Lingue:** [English](README.md) | [Italiano](README_IT.md)
 
@@ -236,9 +236,11 @@ Introductory statements about source availability refer to code published in thi
 
 ## Disclaimer
 
-Discord is a trademark of Discord Inc. and is mentioned solely for descriptive purposes.
-Its mention does not imply any affiliation with or endorsement by Discord Inc.
-Vencord is not affiliated with Equicord or Illegalcord.
+Discord is a trademark of Discord Inc. and is mentioned solely for descriptive purposes. Mention of Discord does not imply any affiliation with or endorsement by Discord Inc.
+
+Equicord is an independently maintained fork of Vencord, and Illegalcord is an independently maintained fork of Equicord. Illegalcord displays Vencord and Equicord donor badges, which are managed by their respective projects.
+
+Each project has its own donation channel. Donations to Vendicated support Vencord, donations to thororen1234 support Equicord, and donations to ImHisako support Illegalcord.
 
 ### Legal Status, Project-Wide PoC, and Responsible Use
 
