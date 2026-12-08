@@ -201,7 +201,7 @@ export default definePlugin({
             // Avatar decoration
             find: "isAvatarDecorationAnimating:",
             replacement: {
-                match: /(?<=\{avatarDecoration:.{0,40}?)(void 0!==\i\?\i:)\i(?=\)?,canAnimate:)/,
+                match: /(?<=\{avatarDecoration:.{0,40}?)(void 0!==\i\?\i:)\i/,
                 replace: "$1null",
             },
             predicate: () => settings.store.removeAvatarDecoration && !isPluginEnabled(decor.name),
@@ -231,7 +231,7 @@ export default definePlugin({
                     predicate: () => settings.store.removeNameplate,
                 },
                 {
-                    match: /let\{ref:\i,speaking:\i,playingSoundboard:\i,voiceDb:/,
+                    match: /let(?: \i,\i,)?\{ref:\i,speaking:\i,playingSoundboard:\i,voiceDb:/,
                     replace: "arguments[0].nameplate=null;$&",
                     predicate: () => settings.store.removeNameplate,
                 },
@@ -307,7 +307,7 @@ export default definePlugin({
             find: "#{intl::L99HQm::raw}",
             replacement: [
                 {
-                    match: /(?=\i&&\(0,\i\.jsxs?\)\(\i,\{action:"PRESS_VIEW_BADGES")/,
+                    match: /(?=(?:\i&&)?\(0,\i\.jsxs?\)\(\i,\{action:"PRESS_VIEW_BADGES")/,
                     replace: "false&&",
                     predicate: () => settings.store.removeAccountPopoutBadges,
                 },
@@ -446,7 +446,7 @@ export default definePlugin({
         },
         {
             // Gift button
-            find: '"sticker")',
+            find: '"sticker"))',
             replacement: {
                 match: /&&\i\.push\(\([^&]*?,"gift"\)\)/,
                 replace: "",

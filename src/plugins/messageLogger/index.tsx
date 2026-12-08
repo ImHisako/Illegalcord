@@ -287,12 +287,14 @@ function buildViewSegments(diffParts: DiffPart[], view: "original" | "updated"):
     const segments: DiffPart[] = [];
 
     for (const part of diffParts) {
-        if (view === "original") {
-            if (part.type === "added") continue;
-            segments.push(part);
+        if ((view === "original" && part.type === "added") || (view === "updated" && part.type === "removed")) {
+            continue;
+        }
+        const last = segments[segments.length - 1];
+        if (last && last.type === part.type) {
+            last.text += part.text;
         } else {
-            if (part.type === "removed") continue;
-            segments.push(part);
+            segments.push({ ...part });
         }
     }
 
@@ -725,7 +727,7 @@ export default definePlugin({
         }
     },
 
-    EditMarker({ message, className, children, ...props }: any) {
+    EditMarker: ErrorBoundary.wrap(({ message, className, children, ...props }: any) => {
         return (
             <span
                 {...props}
@@ -736,7 +738,7 @@ export default definePlugin({
                 {children}
             </span>
         );
-    },
+    }, { noop: true }),
 
     // DELETED_MESSAGE_COUNT: getMessage("{count, plural, =0 {No deleted messages} one {{count} deleted message} other {{count} deleted messages}}")
     // TODO: Find a better way to generate intl messages

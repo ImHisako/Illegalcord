@@ -17,9 +17,17 @@ Telegram and news: https://t.me/Illegalcord
 
 Illegalcord website: https://illegalcord.netlify.app/
 
-### Included Plugins
+> [!NOTE]
+> Equicord has announced a rewrite for Discord Phoenix. Follow the upstream project for updates on [Equicord News](https://equicord.org/news) or in the [Equicord community server](https://equicord.org/discord).
 
-Our included plugins can be found [here](https://equicord.org/plugins).
+## Features
+
+- [Plugins inherited from Equicord](https://equicord.org/plugins) and additional Illegalcord plugins listed below
+- In-app changelog for newly added plugins
+- Browser support through an extension or userscript
+- Custom CSS and themes
+- Discord analytics blocking enabled by default
+- Optional settings sync between devices
 
 ### Added Plugins on Illegalcord
 <details>
@@ -132,62 +140,31 @@ Run `chmod +x <file>` after downloading, then execute the installer.
 
 ## Installing Illegalcord Devbuild
 
-### Dependencies
+<details>
+<summary>Build and install Illegalcord from source</summary>
 
-Installer : https://github.com/ImHisako/IllegalcordInstaller
+Requires [Git](https://git-scm.com/download), [Node.js 22 or later](https://nodejs.org/), and pnpm. Run `npm i -g pnpm` to install pnpm if needed. You may need to reopen your terminal afterward.
 
-[Git](https://git-scm.com/download) and [Node.JS LTS](https://nodejs.dev/en/) are required.
-
-Install `pnpm`:
-
-> :exclamation: This next command may need to be run as admin/root depending on your system, and you may need to close and reopen your terminal for pnpm to be in your PATH.
-
-```shell
-npm i -g pnpm
-```
-
-> :exclamation: **IMPORTANT** Make sure you aren't using an admin/root terminal from here onwards. It **will** mess up your Discord/Illegalcord instance and you **will** most likely have to reinstall.
-
-Clone Illegalcord:
+> [!WARNING]
+> Run the build and injection commands below from a regular user terminal. Running them as administrator or root can break your Discord or Illegalcord installation.
 
 ```shell
 git clone https://github.com/ImHisako/Illegalcord
 cd Illegalcord
-```
-
-Install dependencies:
-
-```shell
 pnpm install --frozen-lockfile
-```
-
-Build Illegalcord:
-
-```shell
 pnpm build
-```
-
-Inject Illegalcord into your desktop client:
-
-```shell
 pnpm inject
 ```
 
-Build Illegalcord for web:
+For the web extension, run `pnpm buildWeb` and install the ZIP from `dist` using your browser's instructions for custom extensions. The Firefox ZIP requires Firefox Developer Edition.
 
-```shell
-pnpm buildWeb
-```
-
-After building Illegalcord's web extension, locate the appropriate ZIP file in the `dist` directory and follow your browser’s guide for installing custom extensions, if supported.
-
-Note: Firefox extension zip requires Firefox for developers
+</details>
 
 ## Credits
 
 - [thororen1234](https://github.com/thororen1234) For Creating [Equicord](https://github.com/Equicord)
 - [Vendicated](https://github.com/Vendicated) for creating [Vencord](https://github.com/Vendicated/Vencord)
-- [verticalsync](https://github.com/verticalsync) for creating [Suncord](https://github.com/verticalsync/Suncord)
+- [verticalsync](https://github.com/verticalsync) for creating [Suncord](https://github.com/verticalsync/Suncord), now merged into Equicord
 - [clrxxo ](https://github.com/clrxxo) for creating [Kamidere](https://github.com/clrxxo/Kamidere)
 - [Nightcord](https://nightcord.ru/) For the ideas and the foundation of some plugins.
 
@@ -291,7 +268,7 @@ Discord prohibits client modifications and automation of normal user accounts ou
 <details>
 <summary>Using Illegalcord violates Discord's terms of service</summary>
 
-Client modifications are against Discord’s Terms of Service.
+Client modifications are against Discord's Terms of Service.
 
 Discord expressly prohibits client modifications and self-bots. In practice, enforcement against ordinary, non-abusive client-mod use is generally considered uncommon, so most users regard the ban risk as low. It is not zero, however, and this project cannot guarantee that an account will remain unaffected. Plugins that automate accounts, spam, bypass safeguards, or otherwise enable abusive behavior carry a substantially higher risk.
 
