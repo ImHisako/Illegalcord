@@ -8,7 +8,7 @@ import { isTrustedSender } from "@illegalcordplugins/DiscordHardened/nativeSecur
 import { RendererSettings } from "@main/settings";
 import { app, type IpcMainInvokeEvent, type Session, session } from "electron";
 import { lstat, readdir, realpath, unlink } from "fs/promises";
-import throttle from "lodash/throttle";
+import debounce from "lodash/debounce";
 import { basename, dirname, join, relative, resolve, sep } from "path";
 
 import { frequencies, ON_CREATION } from "./schedule";
@@ -202,11 +202,11 @@ function updateSchedule(): void {
 
     const controller = new AbortController();
     const instant = frequency === ON_CREATION;
-    const clearCache = throttle(() => {
+    const clearCache = debounce(() => {
         if (!controller.signal.aborted && !cleaning) {
             void cleanTargets(session.defaultSession, { cache: true, logs: false, temporary: false }, controller.signal);
         }
-    }, 250, { leading: false });
+    }, 500, { maxWait: 2000 });
     let watchers: AbortController | undefined;
     function refreshWatchers() {
         if (!instant || controller.signal.aborted) return;
@@ -216,6 +216,7 @@ function updateSchedule(): void {
     }
     refreshWatchers();
     const timer = setInterval(() => {
+        clearCache.cancel();
         refreshWatchers();
         return cleanTargets(session.defaultSession, targets, controller.signal, instant);
     }, (instant ? 1 : frequency) * 60_000);

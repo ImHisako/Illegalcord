@@ -113,6 +113,7 @@ export function onGuildMemberUpdate({ guildId, user: { id }, roles }: GuildMembe
     }
 
     let removed = guild.roles.filter(roleId => !roles.includes(roleId));
+    if (removed.length === 0 && guild.roles.length === roles.length) return;
     setGuildRoles(guildId, roles);
     if (removed.length === 0) return;
     removed = removed.filter(roleId => !manuallyRemovedRoles.delete(`${guildId}:${roleId}`));

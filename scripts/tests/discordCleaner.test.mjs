@@ -63,7 +63,7 @@ async function fixture(t, platform = "win32") {
             removeGlobalChangeListener: callback => listeners.delete(callback),
         } },
         "./schedule": scheduleModule.exports,
-        "lodash/throttle": require("lodash/throttle"),
+        "lodash/debounce": require("lodash/debounce"),
         electron: { app, session: { defaultSession: session } },
         "fs/promises": {
             ...await import("node:fs/promises"),
@@ -194,7 +194,7 @@ test("Immediate mode deletes new logs and temporary files and stops when disable
     await access(join(profile, "logs", "kept.log"));
 });
 
-test("Immediate mode clears new cache files through Electron and ignores cache metadata", async t => {
+test("Immediate mode ignores cache metadata and groups bursts into one cleanup", async t => {
     const { addFile, calls, profile, configure, watches } = await fixture(t);
     const dir = join(profile, "Cache", "Cache_Data");
     configure({ enabled: true, frequency: -1, logs: false, temporary: false });
@@ -202,9 +202,13 @@ test("Immediate mode clears new cache files through Electron and ignores cache m
     await mkdir(dir, { recursive: true });
     await waitUntil(() => watches.some(watched => watched.dir === join(profile, "Cache")));
     await addFile("Cache/Cache_Data/index");
-    await delay(300);
+    await delay(600);
     assert.deepEqual(calls, []);
-    await addFile("Cache/Cache_Data/0123456789abcdef_0");
+    for (let i = 0; i < 6; i++) {
+        await addFile(`Cache/Cache_Data/0123456789abcdef_${i}`);
+        await delay(120);
+    }
+    assert.deepEqual(calls, []);
     await waitUntil(() => calls.length === 3);
     assert.deepEqual(calls, ["HTTP", {}, { storages: ["shadercache", "cachestorage"] }]);
 });

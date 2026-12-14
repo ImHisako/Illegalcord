@@ -289,6 +289,29 @@ test("GatewayLogger ignores non-dispatch frames and flushes oversized payloads i
     f.plugin.stop();
 });
 
+test("RelationshipNotifier skips unchanged role sets and still reports removals", async () => {
+    const guild = { name: "Test", roles: ["one", "two"] };
+    const writes = [], notices = [];
+    const { onGuildMemberUpdate } = await load("../plugins/relationshipNotifier/functions.ts", {
+        "@utils/discord": {}, "@vencord/discord-types/enums": {},
+        "@webpack/common": { UserStore: { getCurrentUser: () => ({ id: "me" }) }, GuildRoleStore: { getRole: () => undefined } },
+        "./settings": { store: { roles: true } },
+        "./utils": {
+            getGuild: () => guild,
+            setGuildRoles(_id, roles) { guild.roles = roles; writes.push(roles); },
+            notify: message => notices.push(message)
+        }
+    });
+    const update = roles => onGuildMemberUpdate({ guildId: "test", user: { id: "me" }, roles });
+    for (let i = 0; i < 100; i++) update(["one", "two"]);
+    update(["two", "one"]);
+    assert.deepEqual(writes, []);
+    update(["one", "two", "three"]);
+    update(["one", "two", "four"]);
+    assert.deepEqual(writes, [["one", "two", "three"], ["one", "two", "four"]]);
+    assert.deepEqual(notices, ['You lost the role(s) "three" in Test']);
+});
+
 test("OpenOptimizer uses the existing safe optimizer without patching synchronous DOM operations", async () => {
     const clock = timers();
     const original = child => child;
