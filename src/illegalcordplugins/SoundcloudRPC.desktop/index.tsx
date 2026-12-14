@@ -7,69 +7,50 @@
 import { Paragraph } from "@components/Paragraph";
 import { EquicordDevs } from "@utils/constants";
 import { Logger } from "@utils/Logger";
-import definePlugin, { type PluginNative } from "@utils/types";
+import definePlugin from "@utils/types";
 import type { Activity } from "@vencord/discord-types";
 import { ActivityFlags, ActivityType } from "@vencord/discord-types/enums";
-import { ApplicationAssetUtils, FluxDispatcher, MaskedLink, showToast } from "@webpack/common";
+import { ApplicationAssetUtils, FluxDispatcher, MaskedLink } from "@webpack/common";
 
 import type { SoundCloudTrack } from "../IllegalcordDynamicIsland/native";
+import { watchSoundCloud } from "../IllegalcordDynamicIsland/soundCloud";
 
-const Native = VencordNative.pluginHelpers.IllegalcordDynamicIsland as PluginNative<typeof import("../IllegalcordDynamicIsland/native")> | undefined;
 const logger = new Logger("SoundcloudRPC");
 const APPLICATION_ID = "1108588077900898414";
 const SOCKET_ID = "SoundcloudRPC";
 
-let active = false;
-let generation = 0;
-let timeoutId: number | undefined;
-let lastTrack: string | null = null;
+let stopWatching: (() => void) | undefined;
+let lastTrack: SoundCloudTrack | null = null;
 
 function setActivity(activity: Activity | null) {
     FluxDispatcher.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity, socketId: SOCKET_ID });
 }
 
-async function update(starting: boolean, current: number) {
-    if (!Native) return;
-    try {
-        const state = starting ? await Native.configure(true, "rpc") : await Native.getState();
-        if (!active || current !== generation) return;
-        if (state.error) {
-            showToast({ text: state.error, variant: "critical" });
-            return;
-        }
-
-        const track: SoundCloudTrack | null = state.track?.playing ? state.track : null;
-        const key = track ? JSON.stringify(track) : null;
-        if (key !== lastTrack) {
-            lastTrack = key;
-            if (!track) setActivity(null);
-            else {
-                const activity: Activity = {
-                    application_id: APPLICATION_ID,
-                    name: "SoundCloud",
-                    type: ActivityType.LISTENING,
-                    details: track.title,
-                    state: track.artist || "SoundCloud",
-                    flags: ActivityFlags.INSTANCE
-                };
-                if (track.cover) {
-                    try {
-                        const [cover] = await ApplicationAssetUtils.fetchAssetIds(APPLICATION_ID, [track.cover]);
-                        if (cover) activity.assets = { large_image: cover, large_text: track.title };
-                    } catch {
-                        logger.warn("Could not load SoundCloud artwork.");
-                    }
-                }
-                if (active && current === generation && key === lastTrack) setActivity(activity);
-            }
-        }
-    } catch {
-        if (!active || current !== generation) return;
-        logger.error("Could not read SoundCloud playback from WebNowPlaying.");
-        showToast({ text: "Could not connect to WebNowPlaying. Restart Discord and try again.", variant: "critical" });
+async function update(track: SoundCloudTrack | null) {
+    if (!track?.playing) {
+        if (lastTrack) setActivity(null);
+        lastTrack = null;
         return;
     }
-    if (active && current === generation) timeoutId = window.setTimeout(() => void update(false, current), 1000);
+
+    lastTrack = track;
+    const activity: Activity = {
+        application_id: APPLICATION_ID,
+        name: "SoundCloud",
+        type: ActivityType.LISTENING,
+        details: track.title,
+        state: track.artist || "SoundCloud",
+        flags: ActivityFlags.INSTANCE
+    };
+    if (track.cover) {
+        try {
+            const [cover] = await ApplicationAssetUtils.fetchAssetIds(APPLICATION_ID, [track.cover]);
+            if (cover) activity.assets = { large_image: cover, large_text: track.title };
+        } catch {
+            logger.warn("Could not load SoundCloud artwork.");
+        }
+    }
+    if (track === lastTrack) setActivity(activity);
 }
 
 function SoundCloudSetup() {
@@ -93,20 +74,12 @@ export default definePlugin({
     settingsAboutComponent: SoundCloudSetup,
 
     start() {
-        if (!Native) {
-            showToast({ text: "Restart Discord completely to load SoundCloud support.", variant: "critical" });
-            return;
-        }
-        active = true;
-        void update(true, ++generation);
+        stopWatching = watchSoundCloud("rpc", update);
     },
     stop() {
-        active = false;
-        generation++;
-        clearTimeout(timeoutId);
-        timeoutId = undefined;
+        stopWatching?.();
+        stopWatching = undefined;
         lastTrack = null;
         setActivity(null);
-        if (Native) void Native.configure(false, "rpc").catch(() => logger.warn("Could not stop WebNowPlaying."));
     }
 });

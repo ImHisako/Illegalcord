@@ -8,7 +8,7 @@ import { BaseText } from "@components/BaseText";
 import { Button } from "@components/Button";
 import { classNameFactory } from "@utils/css";
 import { copyWithToast } from "@utils/discord";
-import { useFixedTimer } from "@utils/react";
+import { useForceUpdater } from "@utils/react";
 import { React } from "@webpack/common";
 
 import { CauseSnapshot, ClientCauses, correlateTask, resetCauses, takeCauses } from "./causes";
@@ -44,7 +44,7 @@ let worstFrame = 0;
 let stalls = 0;
 let longTasks = 0;
 let blocking = 0;
-let detailedFrames = false;
+let refreshPage: (() => void) | undefined;
 
 function clearWindow() {
     previousFrame = 0;
@@ -58,6 +58,7 @@ export function resetHealth() {
     observer?.takeRecords();
     clearWindow();
     if (timer !== undefined && frame === undefined && !document.hidden) frame = requestFrame(recordFrame);
+    refreshPage?.();
 }
 
 function recordFrame(time: number) {
@@ -69,7 +70,7 @@ function recordFrame(time: number) {
         frameBuckets[Math.min(1000, Math.round(duration))]++;
         if (duration > 50) stalls++;
     }
-    if (detailedFrames || frameTime < 1000) {
+    if (refreshPage || frameTime < 1000) {
         previousFrame = time;
         frame = requestFrame(recordFrame);
     } else {
@@ -79,12 +80,16 @@ function recordFrame(time: number) {
 }
 
 function visibilityChanged() {
-    resetCauses(timer !== undefined);
+    resetCauses(!document.hidden);
+    if (timer !== undefined) unschedule(timer);
     if (frame !== undefined) cancelFrame(frame);
-    frame = undefined;
-    observer?.takeRecords();
+    timer = frame = undefined;
+    observer?.disconnect();
     clearWindow();
-    if (!document.hidden) frame = requestFrame(recordFrame);
+    if (document.hidden) return;
+    observer?.observe({ entryTypes: ["longtask"] });
+    timer = schedule(sampleHealth, 5000);
+    frame = requestFrame(recordFrame);
 }
 
 function sampleHealth() {
@@ -115,6 +120,7 @@ function sampleHealth() {
     clearWindow();
     previousFrame = lastFrame;
     if (frame === undefined) frame = requestFrame(recordFrame);
+    refreshPage?.();
 }
 
 function recordLongTasks(entries: PerformanceEntry[]) {
@@ -130,10 +136,8 @@ export function startHealth() {
     stopHealth();
     if (typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes.includes("longtask")) {
         observer = new PerformanceObserver(list => recordLongTasks(list.getEntries()));
-        observer.observe({ entryTypes: ["longtask"] });
     }
     document.addEventListener("visibilitychange", visibilityChanged);
-    timer = schedule(sampleHealth, 5000);
     visibilityChanged();
 }
 
@@ -190,13 +194,12 @@ function HealthMetric({ label, value, detail }: HealthMetricProps) {
 }
 
 export function ClientHealthPage() {
-    const initialTime = React.useMemo(Date.now, []);
-    useFixedTimer({ interval: 1000, initialTime });
+    const refresh = useForceUpdater();
     React.useEffect(() => {
-        detailedFrames = true;
+        refreshPage = refresh;
         if (timer !== undefined && frame === undefined && !document.hidden) frame = requestFrame(recordFrame);
-        return () => { detailedFrames = false; };
-    }, []);
+        return () => { refreshPage = undefined; };
+    }, [refresh]);
     const latest = samples.at(-1);
     const trend = memoryTrend();
     const memoryPending = latest && latest.heap === undefined ? "Unavailable" : "Collecting";

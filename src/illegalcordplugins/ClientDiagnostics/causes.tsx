@@ -47,7 +47,7 @@ export function resetCauses(enabled: boolean) {
 }
 
 export function recordHealthCallback(plugin: string, surface: string, start: number, end: number) {
-    if (!running || document.hidden || start < since || end - start < 1) return;
+    if (!running || end - start < 1 || start < since || document.hidden) return;
     if (spans.length === 2048) overwritten++;
     const span = spans[cursor];
     if (span) {

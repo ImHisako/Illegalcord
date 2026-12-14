@@ -79,8 +79,6 @@ interface PluginStats {
     pendingTimeouts: number;
     animationFrames: number;
     listeners: number;
-    firstSeen: number;
-    lastSeen: number;
     surfaces: Record<string, SurfaceStats>;
 }
 
@@ -338,8 +336,6 @@ let pluginStarted = false;
 const lagNotificationTimes = new Map<string, number>();
 
 function createPluginStats(pluginName: string): PluginStats {
-    const now = Date.now();
-
     return {
         name: pluginName,
         calls: 0,
@@ -358,8 +354,6 @@ function createPluginStats(pluginName: string): PluginStats {
         pendingTimeouts: 0,
         animationFrames: 0,
         listeners: 0,
-        firstSeen: now,
-        lastSeen: now,
         surfaces: {}
     };
 }
@@ -397,7 +391,6 @@ function recordCall(stat: PluginStats, surface: string, duration: number, failed
     stat.calls++;
     stat.totalMs += duration;
     stat.maxMs = Math.max(stat.maxMs, duration);
-    stat.lastSeen = Date.now();
 
     surfaceStat.calls++;
     surfaceStat.totalMs += duration;
@@ -428,7 +421,6 @@ function recordAsync(session: object, pluginName: string, surface: string, durat
 
     stat.asyncCalls++;
     stat.asyncMs += duration;
-    stat.lastSeen = Date.now();
     surfaceStat.asyncMs += duration;
     if (failed) stat.errors++;
 }
@@ -644,7 +636,6 @@ function currentContext() {
 function changeResource(pluginName: string, key: ResourceKey, delta: 1 | -1) {
     const stat = getPluginStats(pluginName);
     stat[key] = Math.max(0, stat[key] + delta);
-    stat.lastSeen = Date.now();
 }
 
 function rememberResource(map: Map<number, string>, id: number, pluginName: string, key: ResourceKey) {
@@ -709,15 +700,18 @@ function rememberListener(target: EventTarget, type: string, listener: EventList
 
 function forgetListener(target: EventTarget, type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) {
     const targetListeners = listenerOwners.get(target);
+    if (!targetListeners) return;
     const key = getEventKey(type, options);
-    const listeners = targetListeners?.get(key);
-    const owner = listeners?.get(listener);
+    const listeners = targetListeners.get(key);
+    if (!listeners) return;
+    const owner = listeners.get(listener);
 
     if (!owner) return;
 
     owner.cleanup?.();
-    listeners?.delete(listener);
-    if (listeners?.size === 0) targetListeners?.delete(key);
+    listeners.delete(listener);
+    if (listeners.size === 0) targetListeners.delete(key);
+    if (targetListeners.size === 0) listenerOwners.delete(target);
     changeListenerCount(owner.pluginName, -1);
 }
 
@@ -872,10 +866,15 @@ function resetStats() {
 }
 
 function getHotSurface(stat: PluginStats) {
-    const [surface] = Object.entries(stat.surfaces)
-        .sort(([, a], [, b]) => b.totalMs - a.totalMs)[0] ?? [];
-
-    return surface ?? "No samples";
+    let hottest = "No samples";
+    let max = -1;
+    for (const surface in stat.surfaces) {
+        const { totalMs } = stat.surfaces[surface];
+        if (totalMs <= max) continue;
+        hottest = surface;
+        max = totalMs;
+    }
+    return hottest;
 }
 
 function getHeapGrowth(stat: PluginStats) {
@@ -886,22 +885,22 @@ function hasMeasurements(stat: PluginStats) {
     return stat.calls > 0 || stat.asyncCalls > 0 || stat.intervals > 0 || stat.pendingTimeouts > 0 || stat.animationFrames > 0 || stat.listeners > 0;
 }
 
-function getPerMinute(value: number) {
-    return value * 60_000 / Math.max(LAG_NOTIFICATION_MIN_COLLECTION_MS, Date.now() - startedAt);
+function perMinuteFactor() {
+    return 60_000 / Math.max(LAG_NOTIFICATION_MIN_COLLECTION_MS, Date.now() - startedAt);
 }
 
 function formatRate(value: number) {
     return value < 10 ? value.toFixed(1) : formatNumber(Math.round(value));
 }
 
-function getImpact(row: PluginStats) {
+function getImpact(row: PluginStats, rate: number, slowCallThresholdMs: number) {
     const resources = row.intervals + row.pendingTimeouts + row.animationFrames + row.listeners;
 
-    return getPerMinute(row.totalMs) +
+    return row.totalMs * rate +
         row.maxMs * 2 +
-        getPerMinute(row.slowCalls) * settings.store.slowCallThresholdMs +
-        getPerMinute(getHeapGrowth(row)) / 65536 +
-        getPerMinute(row.errors) * 100 +
+        row.slowCalls * rate * slowCallThresholdMs +
+        getHeapGrowth(row) * rate / 65536 +
+        row.errors * rate * 100 +
         row.intervals * 120 +
         row.pendingTimeouts * 2 +
         row.animationFrames * 4 +
@@ -909,34 +908,33 @@ function getImpact(row: PluginStats) {
         resources;
 }
 
-function buildRows(showDisabled: boolean, showApiPlugins: boolean, sortBy: SortBy) {
+function buildRows(showDisabled: boolean, showApiPlugins: boolean, sortBy: SortBy, includeIdle = true) {
     const rows = new Map<string, DiagnosticsRow>();
+    const rate = perMinuteFactor();
+    const { slowCallThresholdMs } = settings.store;
 
     for (const [name, stat] of stats) {
-        const plugin = plugins[name];
         const api = name.endsWith("API");
-        const enabled = plugin ? isPluginEnabled(name) : false;
-
-        if (!showDisabled && !enabled) continue;
         if (!showApiPlugins && api) continue;
+        const enabled = plugins[name] ? isPluginEnabled(name) : false;
+        if (!showDisabled && !enabled) continue;
 
         rows.set(name, {
             ...stat,
             enabled,
             api,
-            impact: getImpact(stat),
+            impact: getImpact(stat, rate, slowCallThresholdMs),
             hotSurface: getHotSurface(stat),
             resources: stat.intervals + stat.pendingTimeouts + stat.animationFrames + stat.listeners
         });
     }
 
-    for (const plugin of Object.values(plugins)) {
-        const enabled = isPluginEnabled(plugin.name);
-        const api = plugin.name.endsWith("API");
-
-        if (!showDisabled && !enabled) continue;
-        if (!showApiPlugins && api) continue;
+    for (const plugin of includeIdle ? Object.values(plugins) : []) {
         if (rows.has(plugin.name)) continue;
+        const api = plugin.name.endsWith("API");
+        if (!showApiPlugins && api) continue;
+        const enabled = isPluginEnabled(plugin.name);
+        if (!showDisabled && !enabled) continue;
 
         const stat = createPluginStats(plugin.name);
         rows.set(plugin.name, {
@@ -972,7 +970,7 @@ function buildRows(showDisabled: boolean, showApiPlugins: boolean, sortBy: SortB
 export function getMemoryRecommendations(limit: number) {
     if (!profilingSession) return [];
 
-    return buildRows(false, false, "memory")
+    return buildRows(false, false, "memory", false)
         .filter(row => row.name !== PLUGIN_NAME && getHeapGrowth(row) > 0)
         .slice(0, limit)
         .map(row => ({
@@ -1047,13 +1045,13 @@ function getImpactClass(impact: number) {
     return "idle";
 }
 
-function getImpactReasons(row: DiagnosticsRow): ImpactReason[] {
+function getImpactReasons(row: DiagnosticsRow, rate = perMinuteFactor(), slowCallThresholdMs = settings.store.slowCallThresholdMs): ImpactReason[] {
     const reasons: ImpactReason[] = [];
     const heapGrowth = getHeapGrowth(row);
-    const cpuPerMinute = getPerMinute(row.totalMs);
-    const errorsPerMinute = getPerMinute(row.errors);
-    const heapGrowthPerMinute = getPerMinute(heapGrowth);
-    const slowCallsPerMinute = getPerMinute(row.slowCalls);
+    const cpuPerMinute = row.totalMs * rate;
+    const errorsPerMinute = row.errors * rate;
+    const heapGrowthPerMinute = heapGrowth * rate;
+    const slowCallsPerMinute = row.slowCalls * rate;
 
     if (cpuPerMinute >= 1000) {
         reasons.push({
@@ -1078,7 +1076,7 @@ function getImpactReasons(row: DiagnosticsRow): ImpactReason[] {
             description: "A single call was long enough to cause a visible stutter.",
             level: "high"
         });
-    } else if (row.maxMs >= settings.store.slowCallThresholdMs) {
+    } else if (row.maxMs >= slowCallThresholdMs) {
         reasons.push({
             label: "Spike over threshold",
             value: formatMs(row.maxMs),
@@ -1234,11 +1232,14 @@ function getRelevantSnippets(row: DiagnosticsRow) {
     return relevant;
 }
 
-function buildImpactAnalysis(rows: DiagnosticsRow[]) {
+function buildImpactAnalysis() {
+    const rate = perMinuteFactor();
+    const { slowCallThresholdMs } = settings.store;
+    const rows = buildRows(false, false, "impact", false);
     return rows
-        .filter(row => row.enabled && !row.api && row.impact > 0)
+        .filter(row => row.impact > 0)
         .map(row => {
-            const reasons = getImpactReasons(row);
+            const reasons = getImpactReasons(row, rate, slowCallThresholdMs);
             const recommendation = getRecommendation(row, reasons);
             const strongestReason = reasons[0]?.description ?? "Runtime samples have been collected for this plugin.";
 
@@ -1249,8 +1250,7 @@ function buildImpactAnalysis(rows: DiagnosticsRow[]) {
                 shouldDisable: recommendation.shouldDisable,
                 summary: strongestReason
             };
-        })
-        .sort((a, b) => b.row.impact - a.row.impact);
+        });
 }
 
 function openClientDiagnosticsSettings() {
@@ -1258,16 +1258,15 @@ function openClientDiagnosticsSettings() {
 }
 
 function getLagNotificationCandidates() {
-    return buildImpactAnalysis(buildRows(false, false, "impact"))
+    return buildImpactAnalysis()
         .filter(item => item.shouldDisable);
 }
 
 function maybeSendLagNotification() {
     if (!settings.store.lagNotifications || lagNotificationPending) return;
     if (isGhostClientActive()) return;
-    if (Date.now() - startedAt < LAG_NOTIFICATION_MIN_COLLECTION_MS) return;
-
     const now = Date.now();
+    if (now - startedAt < LAG_NOTIFICATION_MIN_COLLECTION_MS) return;
     const candidate = getLagNotificationCandidates()
         .find(item => now - (lagNotificationTimes.get(item.row.name) ?? 0) >= LAG_NOTIFICATION_COOLDOWN_MS);
 
@@ -1396,7 +1395,7 @@ function copyReport() {
 }
 
 function copyImpactAnalysisReport() {
-    const items = buildImpactAnalysis(buildRows(false, false, "impact"));
+    const items = buildImpactAnalysis();
     const lines = [
         "Impact analysis",
         `Collected for ${formatMs(Date.now() - startedAt)}`,
@@ -1660,13 +1659,10 @@ function ImpactAnalysisPage() {
     const [selectedPlugin, setSelectedPlugin] = useState<string | undefined>();
     const initialTime = React.useMemo(Date.now, [refreshMs]);
     const elapsed = useFixedTimer({ interval: refreshMs, initialTime });
-    const items = React.useMemo(
-        () => buildImpactAnalysis(buildRows(false, false, "impact")),
-        [elapsed]
-    );
+    const items = React.useMemo(buildImpactAnalysis, [elapsed]);
     const normalizedQuery = normalizeSearch(query);
     const filteredItems = React.useMemo(
-        () => items
+        () => !normalizedQuery ? items : items
             .filter(item => matchesPluginSearch(item.row.name, normalizedQuery))
             .sort((a, b) => getPluginSearchRank(a.row.name, normalizedQuery) - getPluginSearchRank(b.row.name, normalizedQuery)),
         [items, normalizedQuery]
@@ -1744,7 +1740,7 @@ function PluginMonitorPage() {
     );
     const normalizedQuery = normalizeSearch(query);
     const matchingRows = React.useMemo(
-        () => rows
+        () => !normalizedQuery ? rows : rows
             .filter(row => matchesPluginSearch(row.name, normalizedQuery))
             .sort((a, b) => getPluginSearchRank(a.name, normalizedQuery) - getPluginSearchRank(b.name, normalizedQuery)),
         [normalizedQuery, rows]
@@ -1873,7 +1869,7 @@ function DiagnosticsPage() {
     );
     const normalizedQuery = normalizeSearch(query);
     const filteredRows = React.useMemo(
-        () => rows
+        () => !normalizedQuery ? rows : rows
             .filter(row => matchesPluginSearch(row.name, normalizedQuery))
             .sort((a, b) => getPluginSearchRank(a.name, normalizedQuery) - getPluginSearchRank(b.name, normalizedQuery)),
         [rows, normalizedQuery]

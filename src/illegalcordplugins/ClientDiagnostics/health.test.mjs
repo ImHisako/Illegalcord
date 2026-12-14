@@ -17,7 +17,7 @@ const sources = Object.fromEntries(["health.tsx", "causes.tsx"].map(file => [fil
 ]));
 
 function fixture() {
-    const f = { now: 0, heap: 128 * 1024 ** 2, frames: new Map(), timers: new Map(), frameCalls: 0, cleanups: [] };
+    const f = { now: 0, heap: 128 * 1024 ** 2, frames: new Map(), timers: new Map(), frameCalls: 0, refreshes: 0, cleanups: [] };
     let nextId = 0;
     const document = Object.assign(new EventTarget(), { hidden: false });
     const window = {
@@ -32,10 +32,9 @@ function fixture() {
     const dependencies = {
         "@components/BaseText": {}, "@components/Button": {}, "@utils/discord": {},
         "@utils/css": { classNameFactory: () => () => "" },
-        "@utils/react": { useFixedTimer() {} },
+        "@utils/react": { useForceUpdater: () => () => f.refreshes++ },
         "@webpack/common": { React: {
             createElement: (type, props) => ({ type, props }),
-            useMemo: callback => callback(),
             useEffect: callback => f.cleanups.push(callback())
         } }
     };
@@ -50,7 +49,7 @@ function fixture() {
         }, class {
             static supportedEntryTypes = ["longtask"];
             constructor(callback) { this.callback = callback; this.records = []; f.observer = this; }
-            observe() {}
+            observe() { this.disconnected = false; }
             takeRecords() { return this.records.splice(0); }
             disconnect() { this.disconnected = true; }
         });
@@ -104,12 +103,14 @@ test("Opening the health page resumes continuous frames and closing it restores 
     const before = f.frameCalls;
     f.health.ClientHealthPage();
     f.advance(3000);
+    assert.equal(f.refreshes, 1);
     assert.ok(f.frameCalls - before >= 180);
     assert.equal(f.health.audit.samples[0].worst, 16);
     assert.equal(f.health.audit.samples[0].stalls, 0);
     f.cleanups.forEach(cleanup => cleanup());
     const after = f.frameCalls;
     f.advance(10_000);
+    assert.equal(f.refreshes, 1);
     assert.ok(f.frameCalls - after <= 140);
     f.health.stopHealth();
 });
@@ -132,11 +133,15 @@ test("Long tasks and their plugin attribution remain active between frame sampli
 test("Hidden windows and stopped health monitoring cannot keep frame callbacks alive", () => {
     const f = fixture();
     f.setHidden(true);
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.observer.disconnected, true);
     const before = f.frameCalls;
     f.advance(20_000);
     assert.equal(f.frameCalls, before);
     assert.equal(f.health.audit.samples.length, 0);
     f.setHidden(false);
+    assert.equal(f.timers.size, 1);
+    assert.equal(f.observer.disconnected, false);
     f.advance(5000);
     assert.equal(f.health.audit.samples[0].worst, 16);
     f.health.stopHealth();

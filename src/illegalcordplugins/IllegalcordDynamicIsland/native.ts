@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { isDeepStrictEqual } from "node:util";
+
 import type { IpcMainInvokeEvent, WebContents } from "electron";
+import debounce from "lodash/debounce";
 import { WebSocket, WebSocketServer } from "ws";
 
 export interface SoundCloudTrack {
@@ -19,23 +22,39 @@ interface Player extends SoundCloudTrack {
     stopped: boolean;
 }
 
-let server: WebSocketServer | undefined;
-let owner: WebContents | undefined;
-let error: string | null = null;
-let pending = Promise.resolve();
-const players = new Map<WebSocket, Player>();
-const consumers = new Set<string>();
-
-function snapshot() {
-    const active = [...players.values()].filter(player => player.name === "SoundCloud" && player.title && !player.stopped);
-    const player = active.find(player => player.playing) ?? active[0];
-    const track: SoundCloudTrack | null = player
-        ? { title: player.title, artist: player.artist, cover: player.cover, playing: player.playing }
-        : null;
-    return { track, error };
+interface Playback {
+    track: SoundCloudTrack | null;
+    error: string | null;
+    revision: number;
 }
 
+let server: WebSocketServer | undefined;
+let owner: WebContents | undefined;
+let pending = Promise.resolve();
+const players = new Map<WebSocket, Player>();
+let playback: Playback = { track: null, error: null, revision: 0 };
+const consumers = new Map<string, ((state: Playback | null) => void) | undefined>();
+
+function publish(track: SoundCloudTrack | null, error: string | null = null) {
+    if (error === playback.error && isDeepStrictEqual(track, playback.track)) return;
+    playback = { track, error, revision: playback.revision + 1 };
+    for (const [name, resolve] of consumers) {
+        resolve?.(playback);
+        consumers.set(name, undefined);
+    }
+}
+
+const updatePlayback = debounce(() => {
+    const active = [...players.values()].filter(player => player.name === "SoundCloud" && player.title && !player.stopped);
+    const player = active.find(player => player.playing) ?? active[0];
+    publish(player
+        ? { title: player.title, artist: player.artist, cover: player.cover, playing: player.playing }
+        : null);
+}, 100, { maxWait: 500 });
+
 function closeServer(): Promise<void> {
+    updatePlayback.cancel();
+    publish(null);
     const current = server;
     server = undefined;
     players.clear();
@@ -52,6 +71,7 @@ function closeServer(): Promise<void> {
 }
 
 function stopOnExit() {
+    for (const resolve of consumers.values()) resolve?.(null);
     consumers.clear();
     pending = pending.then(closeServer);
 }
@@ -83,22 +103,23 @@ function updatePlayer(player: Player, message: string) {
                 player.cover = url.href;
             break;
         }
+        default: return;
     }
+    updatePlayback();
 }
 
 export function configure(event: IpcMainInvokeEvent, enabled: unknown, consumer: unknown = "island") {
-    if (typeof enabled !== "boolean") return Promise.resolve({ track: null, error: "Invalid SoundCloud setting." });
-    if (consumer !== "island" && consumer !== "rpc") return Promise.resolve({ track: null, error: "Invalid SoundCloud consumer." });
+    if (typeof enabled !== "boolean" || (consumer !== "island" && consumer !== "rpc"))
+        return Promise.resolve({ track: null, error: "Invalid SoundCloud setting.", revision: 0 });
 
     const result = pending.then(async () => {
-        if (enabled) consumers.add(consumer);
+        consumers.get(consumer)?.(null);
+        if (enabled) consumers.set(consumer, undefined);
         else consumers.delete(consumer);
 
         if (consumers.size === 0) {
             await closeServer();
-            error = null;
         } else if (!server) {
-            error = null;
             owner = event.sender;
             owner.once("destroyed", stopOnExit);
             owner.once("render-process-gone", stopOnExit);
@@ -114,7 +135,7 @@ export function configure(event: IpcMainInvokeEvent, enabled: unknown, consumer:
                 server = current;
                 current.once("listening", resolve);
                 current.on("error", () => {
-                    error = "Could not start WebNowPlaying on port 8975. Close any other adapter using this port, then toggle SoundCloud off and on.";
+                    publish(null, "Could not start WebNowPlaying on port 8975. Close any other adapter using this port, then toggle SoundCloud off and on.");
                     resolve();
                 });
                 current.on("connection", client => {
@@ -129,22 +150,28 @@ export function configure(event: IpcMainInvokeEvent, enabled: unknown, consumer:
                         if (binary) return client.close(1003);
                         updatePlayer(player, data.toString());
                     });
-                    client.on("close", () => players.delete(client));
+                    const remove = () => {
+                        if (players.delete(client)) updatePlayback();
+                    };
+                    client.on("close", remove);
                     client.on("error", () => {
-                        players.delete(client);
+                        remove();
                         client.terminate();
                     });
                 });
             });
         }
-        return snapshot();
+        return playback;
     });
     pending = result.then(() => {});
     return result;
 }
 
-export function getState(_: IpcMainInvokeEvent) {
-    return snapshot();
+export async function waitForChange(event: IpcMainInvokeEvent, consumer: unknown, revision: unknown) {
+    if (event.sender !== owner || (consumer !== "island" && consumer !== "rpc") || !consumers.has(consumer) || !Number.isSafeInteger(revision)) return null;
+    if (revision !== playback.revision) return playback;
+    if (consumers.get(consumer)) return null;
+    return new Promise<Playback | null>(resolve => consumers.set(consumer, resolve));
 }
 
 export function control(_: IpcMainInvokeEvent, action: unknown) {

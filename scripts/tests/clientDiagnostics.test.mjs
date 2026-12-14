@@ -17,7 +17,7 @@ const { code } = transformSync(`${source}\nexport const testApi = { buildRows, b
 function fixture(options = {}) {
     let nextId = 0;
     const f = {
-        time: 0, patchReads: 0, findReads: 0, disabledPatchReads: 0,
+        time: 0, patchReads: 0, findReads: 0, disabledPatchReads: 0, enabledChecks: [],
         conversions: new Map(), timers: new Map(), intervals: new Map(), frames: new Map(), errors: [],
         watch(fn, text) {
             fn.toString = () => {
@@ -59,7 +59,7 @@ function fixture(options = {}) {
     const dependencies = {
         "./style.css": {},
         "@api/Notifications": { showNotification() {} },
-        "@api/PluginManager": { plugins, isPluginEnabled: name => name !== "Disabled" },
+        "@api/PluginManager": { plugins, isPluginEnabled(name) { f.enabledChecks.push(name); return name !== "Disabled"; } },
         "@api/Settings": { definePluginSettings(def) {
             const values = Object.fromEntries(Object.entries(def).map(([key, option]) => [key, option.default ?? option.options?.find(choice => choice.default)?.value]));
             Object.assign(values, { lagNotifications: false, trackMemory: false }, options);
@@ -110,8 +110,10 @@ test("startup and background analysis do not stringify callbacks or inspect patc
     assert.equal(f.observed.start(), "started");
     assert.equal(f.row().surfaces.start.totalMs, 17);
     assert.equal(f.row().calls, 1);
-    assert.equal(f.api.buildImpactAnalysis(f.api.buildRows(true, true, "impact")).length, 1);
+    assert.equal(f.api.buildImpactAnalysis().length, 1);
+    f.enabledChecks.length = 0;
     f.api.getLagNotificationCandidates();
+    assert.deepEqual(f.enabledChecks, ["Observed"]);
     assert.equal(f.patchReads, 0);
     assert.equal(f.disabledPatchReads, 0);
     assert.equal(f.conversions.size, 0);
@@ -123,7 +125,7 @@ test("opening related code resolves only that plugin and reuses formatted snippe
     f.plugin.start();
     t.after(() => f.plugin.stop());
     f.observed.start();
-    const [item] = f.api.buildImpactAnalysis(f.api.buildRows(false, false, "impact"));
+    const [item] = f.api.buildImpactAnalysis();
     assert.equal(f.conversions.size, 0);
     f.api.SnippetList({ item });
     assert.equal(f.patchReads, 1);

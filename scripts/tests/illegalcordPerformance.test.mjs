@@ -5,12 +5,15 @@
  */
 
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { compileFunction } from "node:vm";
 
 import { transform } from "esbuild";
+import debounce from "lodash/debounce.js";
 
 async function load(file, dependencies, globals = {}, suffix = "") {
     const source = await readFile(new URL(`../../src/illegalcordplugins/${file}`, import.meta.url), "utf8");
@@ -46,6 +49,95 @@ function settings(def, options = {}) {
 
 const Logger = class { log() {} info() {} warn() {} error() {} };
 const pluginTypes = { __esModule: true, default: value => value, OptionType: {} };
+
+async function soundCloud() {
+    const sender = new EventEmitter();
+    const f = { sender, waits: 0, tracks: [], activities: [], closed: 0 };
+    const native = await load("IllegalcordDynamicIsland/native.ts", {
+        "node:util": { isDeepStrictEqual },
+        "lodash/debounce": (...args) => f.publish = debounce(...args),
+        ws: { WebSocket: { OPEN: 1 }, WebSocketServer: class extends EventEmitter {
+            clients = new Set();
+            constructor() {
+                super();
+                f.server = this;
+                queueMicrotask(() => this.emit("listening"));
+            }
+            close(done) { f.closed++; done(); }
+        } }
+    });
+    const bridge = {
+        configure: (...args) => native.configure({ sender }, ...args),
+        waitForChange(...args) { f.waits++; return native.waitForChange({ sender }, ...args); }
+    };
+    const dependencies = {
+        "@utils/Logger": { Logger }, "@utils/types": pluginTypes, "@utils/constants": { EquicordDevs: {} },
+        "@components/Paragraph": {}, "@vencord/discord-types/enums": { ActivityType: {}, ActivityFlags: {} },
+        "@webpack/common": {
+            showToast: assert.fail,
+            FluxDispatcher: { dispatch: event => f.activities.push(event.activity) },
+            ApplicationAssetUtils: { fetchAssetIds: () => new Promise(resolve => { f.cover = resolve; }) }
+        }
+    };
+    const shared = await load("IllegalcordDynamicIsland/soundCloud.ts", dependencies, {
+        IS_WEB: false, VencordNative: { pluginHelpers: { IllegalcordDynamicIsland: bridge } }
+    });
+    dependencies["../IllegalcordDynamicIsland/soundCloud"] = shared;
+    f.rpc = (await load("SoundcloudRPC.desktop/index.tsx", dependencies)).default;
+    f.stopIsland = shared.watchSoundCloud("island", track => f.tracks.push(track));
+    f.rpc.start();
+    await tick();
+    f.client = Object.assign(new EventEmitter(), { send() {}, readyState: 1 });
+    f.server.emit("connection", f.client);
+    f.send = async (...messages) => {
+        for (const message of messages) f.client.emit("message", message, false);
+        f.publish.flush();
+        await tick();
+    };
+    return f;
+}
+
+test("SoundCloud only wakes the Island and RPC for playback changes and stops each independently", async () => {
+    const f = await soundCloud();
+    assert.equal(f.waits, 2);
+    await f.send("PLAYER_NAME SoundCloud", "TITLE Song", "ARTIST Artist", "STATE PLAYING");
+    assert.equal(f.activities[0].details, "Song");
+    assert.equal(f.tracks.length, 2);
+    assert.equal(f.waits, 4);
+    await f.send("TITLE Song", "POSITION 1", "STATE PLAYING");
+    assert.equal(f.waits, 4);
+    f.stopIsland();
+    await tick();
+    assert.equal(f.closed, 0);
+    await f.send("STATE PAUSED");
+    assert.equal(f.activities.at(-1), null);
+    assert.equal(f.tracks.length, 2);
+    assert.equal(f.waits, 5);
+    f.rpc.stop();
+    await tick();
+    assert.equal(f.closed, 1);
+    assert.equal(f.sender.listenerCount("destroyed"), 0);
+});
+
+test("Late SoundCloud artwork cannot overwrite paused or stopped activity", async () => {
+    const f = await soundCloud();
+    await f.send("PLAYER_NAME SoundCloud", "TITLE Song", "COVER_URL https://i1.sndcdn.com/art.jpg", "STATE PLAYING");
+    await f.send("STATE PAUSED");
+    f.cover(["late"]);
+    await tick();
+    assert.deepEqual(f.activities, [null]);
+    await f.send("STATE PLAYING");
+    f.rpc.stop();
+    f.cover(["later"]);
+    await tick();
+    assert.deepEqual(f.activities, [null, null]);
+    f.client.emit("close");
+    await f.send();
+    assert.equal(f.tracks.at(-1), null);
+    f.sender.emit("destroyed");
+    await tick();
+    assert.equal(f.closed, 1);
+});
 
 async function customStream(options = {}) {
     const values = new Map();

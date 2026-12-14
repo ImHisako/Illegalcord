@@ -18,12 +18,13 @@ import { classNameFactory } from "@utils/css";
 import { Logger } from "@utils/Logger";
 import { useFixedTimer } from "@utils/react";
 import { formatDurationMs } from "@utils/text";
-import definePlugin, { OptionType, type PluginNative } from "@utils/types";
+import definePlugin, { OptionType } from "@utils/types";
 import type { Message, Stream } from "@vencord/discord-types";
-import { ApplicationStreamingStore, ChannelActions, ChannelStore, Clickable, FluxDispatcher, GuildMemberStore, IconUtils, lodash, MaskedLink, MediaEngineStore, MessageStore, ReactDOM, showToast, Tooltip, useEffect, useLayoutEffect, useRef, UserGuildSettingsStore, UserStore, useState, useStateFromStores, VoiceActions, VoiceStateStore } from "@webpack/common";
+import { ApplicationStreamingStore, ChannelActions, ChannelStore, Clickable, FluxDispatcher, GuildMemberStore, IconUtils, MaskedLink, MediaEngineStore, MessageStore, ReactDOM, showToast, Tooltip, useEffect, useLayoutEffect, useRef, UserGuildSettingsStore, UserStore, useState, useStateFromStores, VoiceActions, VoiceStateStore } from "@webpack/common";
 import type { MouseEvent, PointerEvent, ReactNode, SVGProps } from "react";
 
 import type { SoundCloudTrack } from "./native";
+import { Native, watchSoundCloud } from "./soundCloud";
 
 interface ControlButtonProps {
     active?: boolean;
@@ -85,7 +86,6 @@ type IslandType = typeof IslandType[keyof typeof IslandType];
 
 const cl = classNameFactory("vc-illegalcord-dynamic-island-");
 const logger = new Logger("IllegalcordDynamicIsland");
-const Native = IS_WEB ? undefined : VencordNative.pluginHelpers.IllegalcordDynamicIsland as PluginNative<typeof import("./native")> | undefined;
 const NOTIFICATION_DURATION = 5000;
 const RUNTIME_KEY = Symbol.for("IllegalcordDynamicIsland.runtime");
 const SPOTIFY_IDLE_DURATION = 60_000;
@@ -433,44 +433,17 @@ function DynamicIsland() {
 
     useEffect(() => {
         setBrowserTrack(null);
-        if (!showSoundCloudIsland || IS_WEB) return;
-        if (!Native) {
-            showToast({ text: "Restart Discord completely to load SoundCloud support.", variant: "critical" });
-            return;
-        }
-
-        let disposed = false;
-        let timeoutId: number | undefined;
-        const update = async (starting: boolean) => {
-            try {
-                const state = await (starting ? Native.configure(true) : Native.getState());
-                if (disposed) return;
-                setBrowserTrack(previous => lodash.isEqual(previous, state.track) ? previous : state.track);
-                if (state.error) {
-                    showToast({ text: state.error, variant: "critical" });
-                    return;
-                }
-                timeoutId = window.setTimeout(() => void update(false), 1000);
-            } catch {
-                if (disposed) return;
-                setBrowserTrack(null);
-                logger.error("Could not read SoundCloud playback from WebNowPlaying.");
-                showToast({ text: "Could not connect to WebNowPlaying. Restart Discord and try again.", variant: "critical" });
-            }
-        };
-        void update(true);
-        return () => {
-            disposed = true;
-            clearTimeout(timeoutId);
-            void Native.configure(false).catch(() => logger.warn("Could not stop WebNowPlaying."));
-        };
+        if (showSoundCloudIsland && !IS_WEB) return watchSoundCloud("island", setBrowserTrack);
     }, [showSoundCloudIsland]);
 
     useLayoutEffect(() => {
         const island = islandRef.current;
         if (!measurePosition || !island) return;
 
-        const measure = () => setSize({ width: island.offsetWidth, height: island.offsetHeight });
+        const measure = () => {
+            const { offsetWidth: width, offsetHeight: height } = island;
+            setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+        };
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(island);
@@ -509,22 +482,20 @@ function DynamicIsland() {
 
         const handleMessage = ({ message }: { message: MessageWithMentions; }) => {
             const me = UserStore.getCurrentUser();
-            if (!me) return;
+            if (!me || message.author.id === me.id) return;
 
             const channel = ChannelStore.getChannel(message.channel_id);
             const storedMessage = MessageStore.getMessage(message.channel_id, message.id);
-            if (!channel || message.author.id === me.id || storedMessage?.blocked) return;
+            if (!channel || storedMessage?.blocked) return;
 
-            const directlyMentioned = message.mentions.some(mention => typeof mention === "string" ? mention === me.id : mention.id === me.id);
-            const memberRoles = channel.guild_id ? GuildMemberStore.getMember(channel.guild_id, me.id)?.roles ?? [] : [];
-            const roleMentioned = channel.guild_id != null
-                && !UserGuildSettingsStore.isSuppressRolesEnabled(channel.guild_id)
-                && message.mention_roles.some(roleId => memberRoles.includes(roleId));
-            const everyoneMentioned = channel.guild_id != null
-                && !UserGuildSettingsStore.isSuppressEveryoneEnabled(channel.guild_id)
-                && message.mention_everyone;
-            const mentioned = storedMessage?.mentioned === true || directlyMentioned || roleMentioned || everyoneMentioned;
-            if (channel.guild_id && !mentioned) return;
+            const guildId = channel.guild_id;
+            if (guildId && !storedMessage?.mentioned
+                && !message.mentions.some(mention => (typeof mention === "string" ? mention : mention.id) === me.id)
+                && !(message.mention_everyone && !UserGuildSettingsStore.isSuppressEveryoneEnabled(guildId))) {
+                if (!message.mention_roles.length || UserGuildSettingsStore.isSuppressRolesEnabled(guildId)) return;
+                const roles = GuildMemberStore.getMember(guildId, me.id)?.roles;
+                if (!roles || !message.mention_roles.some(roleId => roles.includes(roleId))) return;
+            }
 
             const author = UserStore.getUser(message.author.id) ?? message.author;
             setIslandNotification({
