@@ -5,7 +5,7 @@
  */
 
 import { isPluginEnabled } from "@api/PluginManager";
-import { definePluginSettings, migratePluginSettings } from "@api/Settings";
+import { definePluginSettings, migratePluginSettings, PlainSettings } from "@api/Settings";
 import { getUserSettingLazy } from "@api/UserSettings";
 import { Heading } from "@components/Heading";
 import { Paragraph } from "@components/Paragraph";
@@ -47,20 +47,29 @@ function ServerBlacklist() {
     );
 }
 
+export function isEnabled(name: "GhostClient" | "LarpCord") {
+    return PlainSettings.plugins[name]?.enabled ?? isPluginEnabled(name);
+}
+
 export function isSharing() {
     return ApplicationStreamingStore != null && StreamerModeStore != null
         && (ApplicationStreamingStore.getCurrentUserActiveStream() != null || StreamerModeStore.enabled);
 }
 
 export function isAutomaticallyActive() {
-    const { streamerMode, blacklistedGuilds } = settings.store;
+    const {
+        streamerMode = settings.store.streamerMode,
+        blacklistedGuilds = settings.store.blacklistedGuilds
+    } = settings.plain;
+    if (streamerMode && isSharing()) return true;
+    if (!blacklistedGuilds.length) return false;
+
     const guildId = SelectedGuildStore?.getGuildId();
-    return streamerMode && isSharing()
-        || guildId != null && blacklistedGuilds.includes(guildId) && ApplicationStreamingStore?.getCurrentUserActiveStream() != null;
+    return guildId != null && blacklistedGuilds.includes(guildId) && ApplicationStreamingStore?.getCurrentUserActiveStream() != null;
 }
 
 export function isGhostClientActive() {
-    return isPluginEnabled("GhostClient") && (settings.plain.active || isAutomaticallyActive());
+    return isEnabled("GhostClient") && (settings.plain.active || isAutomaticallyActive());
 }
 
 export function refreshActivities() {

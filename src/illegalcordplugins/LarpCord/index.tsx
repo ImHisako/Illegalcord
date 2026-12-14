@@ -1818,15 +1818,8 @@ export default definePlugin({
                 const origGetMember = GMS.getMember.bind(GMS);
                 GMS.getMember = (guildId: string, userId: string) => {
                     const member = origGetMember(guildId, userId);
-                    if (!member) return member;
-
-                    if (isEnabled && isMe(userId)) {
-                        const patched = { ...member };
-                        if (storedData.username) patched.nick = storedData.globalName || storedData.username;
-                        return patched;
-                    }
-
-                    return member;
+                    if (!member || !isEnabled || !storedData.username || !isMe(userId)) return member;
+                    return { ...member, nick: storedData.globalName || storedData.username };
                 };
                 GMS._cp_member_hook = true;
                 GMS._cp_orig_getMember = origGetMember;
@@ -1946,10 +1939,9 @@ export default definePlugin({
 
                         if (isEnabled && storedData.decorationAsset) {
                             const storedAsset = getString(storedData.decorationAsset);
-                            const myId = UserStore.getCurrentUser()?.id;
                             const isOurs = (avatarDecoration?.skuId === "__fake__")
                                 || (avatarDecoration?.asset === storedAsset)
-                                || (userId && userId === myId);
+                                || (userId && userId === AuthenticationStore.getId());
                             if (isOurs && storedAsset) {
                                 const asset = storedAsset;
                                 const dec = AVATAR_DECORATIONS.find(d => d.id === asset);

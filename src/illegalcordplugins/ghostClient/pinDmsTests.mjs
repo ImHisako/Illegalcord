@@ -29,13 +29,14 @@ function fixture() {
             }
         },
         "@components/ErrorBoundary": { wrap: component => component },
+        "@components/Icons": {},
         "@plugins/pinDms": { PinOrder: { LastMessage: 0, Custom: 1 }, settings },
         "@plugins/pinDms/constants": { DEFAULT_CHUNK_SIZE: 256 },
         "@utils/constants": { Devs: { Ven: {}, Aria: {} } },
         "@utils/misc": { classes: (...values) => values.join(" ") },
         "@utils/react": { useForceUpdater: () => () => { state.updates++; } },
         "@utils/types": { __esModule: true, default: plugin => plugin, OptionType: {}, StartAt: {} },
-        "@webpack": { findCssClassesLazy: () => ({}) },
+        "@webpack": { findComponentByCodeLazy: () => () => null, findCssClassesLazy: () => ({}) },
         "@webpack/common": {
             PrivateChannelSortStore: { getPrivateChannelIds: () => ["recent", "pinned"] },
             UserStore: { getCurrentUser: () => ({ id: state.userId }) },

@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { isPluginEnabled } from "@api/PluginManager";
 import { SettingsStore } from "@api/Settings";
 import LarpCord from "@illegalcordplugins/LarpCord";
 import { SYM_LAZY_GET } from "@utils/lazy";
 import type { User } from "@vencord/discord-types";
 import { findByProps } from "@webpack";
 import { GuildMemberStore, IconUtils, SnowflakeUtils, UserProfileStore, UserStore } from "@webpack/common";
+
+import { isEnabled } from "./settings";
 
 const KEYS = ["active", "hideInterface", "manualMode", "enabled", "streamerMode", "blacklistedGuilds"] as const;
 
@@ -24,7 +25,7 @@ export function installLarpCordPrivacy(isInterfaceHidden: () => boolean) {
     let installed = true;
     let checkingVisibility = false;
     const hidden = () => {
-        if (!installed || !isPluginEnabled("LarpCord")) return false;
+        if (!installed || !isEnabled("LarpCord")) return false;
         if (checkingVisibility) return true;
         checkingVisibility = true;
         try {
@@ -40,7 +41,7 @@ export function installLarpCordPrivacy(isInterfaceHidden: () => boolean) {
         if (descriptor?.configurable === false) return;
         let current = Reflect.get(target, key) as (...args: Args) => Result;
         const initial = current;
-        const wrap = (method: typeof current) => function (this: unknown, ...args: Args) {
+        const wrap = (method: typeof current) => method === native ? native : function (this: unknown, ...args: Args) {
             return (hidden() ? native : method).apply(this, args);
         };
         let wrapped = wrap(current);

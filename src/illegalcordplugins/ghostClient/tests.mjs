@@ -41,7 +41,7 @@ function visible(node) {
 }
 
 function fixture(active = true, donorData = {}, { deferReady = false, storesReady = true } = {}) {
-    const state = { enabled: true, stream: null, streamerMode: false, guildId: null };
+    const state = { enabled: true, stream: null, streamerMode: false, guildId: null, pluginChecks: 0 };
     const settings = {};
     const refreshed = [];
     const warnings = [];
@@ -119,8 +119,15 @@ function fixture(active = true, donorData = {}, { deferReady = false, storesRead
             unregisterCommand(name) { registeredCommands.delete(name); }
         },
         "@api/HeaderBar": { _addChannelToolbarButtons: buttons => buttons.push("Plugin toolbar button") },
-        "@api/PluginManager": { isPluginEnabled: name => name === "GhostClient" ? state.enabled : reviewPlugins.has(name) },
+        "@api/PluginManager": { isPluginEnabled(name) {
+            state.pluginChecks++;
+            return name === "GhostClient" ? state.enabled : reviewPlugins.has(name);
+        } },
         "@api/Settings": {
+            PlainSettings: { plugins: {
+                GhostClient: state,
+                LarpCord: { get enabled() { return reviewPlugins.has("LarpCord"); } }
+            } },
             migratePluginSettings: (name, oldName) => {
                 assert.equal(name, "GhostClient");
                 assert.equal(oldName, "DiscreetMode");
@@ -456,13 +463,13 @@ test("Silences Client Diagnostics notifications while GhostClient is active and 
     const cooldowns = new Map();
     let checks = 0;
     const notificationSource = diagnosticsSource.slice(diagnosticsSource.indexOf("function maybeSendLagNotification()"), diagnosticsSource.indexOf("\nfunction startLagNotifications()"));
-    const check = compileFunction(`${notificationSource};return maybeSendLagNotification;`, [
+    const check = compileFunction(`let lagNotificationPending = false; ${notificationSource};return maybeSendLagNotification;`, [
         "settings", "isGhostClientActive", "startedAt", "LAG_NOTIFICATION_MIN_COLLECTION_MS",
         "LAG_NOTIFICATION_COOLDOWN_MS", "lagNotificationTimes", "getLagNotificationCandidates", "showNotification", "openClientDiagnosticsSettings"
     ])(settings, f.plugin.isGhostClientActive, Date.now() - 60_000, 30_000, 600_000, cooldowns, () => {
         checks++;
         return [{ row: { name: "HeavyPlugin", impact: 1000 }, reasons: [] }];
-    }, notification => notifications.push(notification), () => {});
+    }, async notification => notifications.push(notification), () => {});
 
     f.state.stream = { streamKey: "self" };
     check();
@@ -483,6 +490,7 @@ test("Silences Client Diagnostics notifications while GhostClient is active and 
     f.settings.active = false;
     check();
     assert.equal(notifications.length, 1);
+    notifications[0].onClose();
     cooldowns.clear();
     f.settings.active = true;
     f.state.enabled = false;
@@ -868,6 +876,22 @@ test("Suspends late LarpCord hooks and cached cosmetic data while keeping email 
     assert.equal(f.larp.fakeCurrentUser, f.originalLarp.fakeCurrentUser);
     assert.equal(UserStore.getUser("self").username, "Fake name");
     assert.equal([...f.changes.values()].reduce((count, set) => count + set.size, 0), 0);
+});
+
+test("Profile reads follow both plugin toggles without repeated PluginManager checks", () => {
+    const f = fixture();
+    f.settings.manualMode = true;
+    f.plugin.start();
+    const checks = f.state.pluginChecks;
+    assert.equal(f.larp.patchBannerUrl({}), "fake-banner");
+    f.reviewPlugins.add("LarpCord");
+    assert.equal(f.larp.patchBannerUrl({}), null);
+    f.state.enabled = false;
+    assert.equal(f.larp.patchBannerUrl({}), "fake-banner");
+    f.state.enabled = true;
+    assert.equal(f.larp.patchBannerUrl({}), null);
+    assert.equal(f.state.pluginChecks, checks);
+    f.plugin.stop();
 });
 
 test("Screen sharing permission checks do not recurse through LarpCord privacy hooks", () => {

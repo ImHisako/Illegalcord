@@ -27,7 +27,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 
 import { installLarpCordPrivacy } from "./larpCord";
 import { installPinDmsPrivacy } from "./pinDms";
-import { handleKeyDown, isAutomaticallyActive, isGhostClientActive, isSharing, refreshActivities, settings, toggleGhostClient } from "./settings";
+import { handleKeyDown, isAutomaticallyActive, isEnabled, isGhostClientActive, isSharing, refreshActivities, settings, toggleGhostClient } from "./settings";
 import { installPluginSuspension } from "./suspension";
 import { installVisualPrivacy } from "./visuals";
 
@@ -71,7 +71,7 @@ function refreshPrivacy() {
 }
 
 function isInterfaceHidden() {
-    if (!isPluginEnabled("GhostClient")) return false;
+    if (!isEnabled("GhostClient")) return false;
     const { active, hideInterface, manualMode } = settings.plain;
     return hideInterface && (isAutomaticallyActive() || active && (manualMode || isSharing()));
 }
