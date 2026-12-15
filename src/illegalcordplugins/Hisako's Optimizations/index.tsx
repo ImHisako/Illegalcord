@@ -10,7 +10,9 @@ import { EquicordDevs } from "@utils/constants";
 import { Logger } from "@utils/Logger";
 import { isObject } from "@utils/misc";
 import definePlugin, { OptionType } from "@utils/types";
-import { findAll, moduleListeners } from "@webpack";
+import type { FluxStore, GuildEmojis } from "@vencord/discord-types";
+import { findAll, findStoreLazy, moduleListeners } from "@webpack";
+import { EmojiStore } from "@webpack/common";
 
 interface SpringModule {
     Globals: {
@@ -21,10 +23,29 @@ interface SpringModule {
 }
 
 const logger = new Logger("HisakoOptimizations");
+const RawGuildEmojiStore = findStoreLazy("RawGuildEmojiStore") as FluxStore & {
+    getGuildEmojis(guildId: string): GuildEmojis["_emojiMap"] | null;
+};
 const springGlobals = new Map<SpringModule["Globals"], boolean>();
 let started = false;
 
 const settings = definePluginSettings({
+    optimizeEmojiProcessing: {
+        type: OptionType.BOOLEAN,
+        description: "Reuse Discord's emoji index when a member update leaves the server's emoji list unchanged.",
+        default: true
+    },
+    optimizeMemberUpdates: {
+        type: OptionType.BOOLEAN,
+        description: "Skip emoji refreshes when your server membership changes without affecting emoji access.",
+        default: true
+    },
+    reduceMemoryAllocations: {
+        type: OptionType.BOOLEAN,
+        description: "Build Discord's emoji index without creating a temporary list of IDs for each server.",
+        default: true,
+        restartNeeded: true
+    },
     disableSpringAnimations: {
         type: OptionType.BOOLEAN,
         description: "Skip Discord spring animations.",
@@ -100,15 +121,47 @@ function syncSpringAnimations() {
     springGlobals.clear();
 }
 
+function hasSameEmojiAccess(guild: GuildEmojis & { _hiddenEmojiIds?: Set<string> | null; }) {
+    const { _emojiMap, _hiddenEmojiIds } = guild;
+    for (const id in _emojiMap) {
+        if (!Object.hasOwn(_emojiMap, id)) continue;
+        const emoji = _emojiMap[id];
+        if (emoji.roles.length && (!_hiddenEmojiIds || _hiddenEmojiIds.has(id) === guild.isUsable(emoji))) return false;
+    }
+    return true;
+}
+
 export default definePlugin({
     name: "Hisako's Optimizations",
-    description: "Reduces Discord spring and typing animations.",
+    description: "Reduces animation overhead and repeated emoji processing during member updates.",
     authors: [EquicordDevs.irritably],
     tags: ["Utility", "Appearance"],
-    searchTerms: ["performance", "optimization", "lag", "animation"],
+    searchTerms: ["performance", "optimization", "lag", "animation", "emoji", "memory"],
     settings,
 
     patches: [
+        {
+            find: 'displayName="EmojiStore"',
+            group: true,
+            replacement: [
+                {
+                    match: /(?<=function \i\(\)\{)\i=null(?=,\i\.reset\(\),\d+===\i&&\(\i\.compute\(\),\i\.compute\(\)\))/,
+                    replace: "arguments[0]!==true&&($&)"
+                },
+                {
+                    match: /(?<=GUILD_MEMBER_UPDATE:function\(\i\)\{.{0,90}?;)(\i\.id===\i\.\i\.getCurrentUser\(\)\?\.id)&&\((\i)\((\i)\),(\i)\(\)\)(?=\})/,
+                    replace: "if($1)return $self.updateMemberEmojis($3,arguments[0].user.id,$2,$4)"
+                }
+            ]
+        },
+        {
+            find: ".keys(this._emojiMap)",
+            predicate: () => settings.store.reduceMemoryAllocations,
+            replacement: {
+                match: /for\(let (\i) of (\i)\[(\i)\]\.emojiIds\(\)\)(\i)\[\1\]=\3/,
+                replace: "$self.indexEmojiIds($4,$3,$2[$3])"
+            }
+        },
         {
             find: "dotCycle",
             predicate: () => settings.store.disableTypingDots && !isPluginEnabled("NoTypingAnimation"),
@@ -125,6 +178,23 @@ export default definePlugin({
             ]
         }
     ],
+
+    updateMemberEmojis(guildId: string, userId: string, rebuild: (id: string) => void, refresh: (keepIndex?: boolean) => void) {
+        const { optimizeEmojiProcessing, optimizeMemberUpdates } = settings.store;
+        const guild = (optimizeEmojiProcessing || optimizeMemberUpdates) && EmojiStore.getGuilds()[guildId];
+        const sameMap = !!guild && guild._userId === userId && guild._emojiMap === RawGuildEmojiStore.getGuildEmojis(guildId);
+        if (optimizeMemberUpdates && sameMap && hasSameEmojiAccess(guild)) return false;
+
+        rebuild(guildId);
+        refresh(optimizeEmojiProcessing && sameMap);
+    },
+
+    indexEmojiIds(index: Record<string, string>, guildId: string, guild: GuildEmojis) {
+        const map = guild._emojiMap;
+        for (const id in map) {
+            if (Object.hasOwn(map, id)) index[id] = guildId;
+        }
+    },
 
     start() {
         started = true;
