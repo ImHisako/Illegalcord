@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { findGroupChildrenByChildId } from "@api/ContextMenu";
 import { definePluginSettings } from "@api/Settings";
 import { EquicordDevs } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
@@ -26,6 +25,11 @@ import {
 } from "@webpack/common";
 
 const idSeparator = /[\s,]+/;
+let lastMove: { channelId: string; counts: Map<string, number>; } | undefined;
+
+function resetJoins() {
+    lastMove = undefined;
+}
 
 const settings = definePluginSettings({
     userIds: {
@@ -34,6 +38,7 @@ const settings = definePluginSettings({
         description: "Enter one Discord user ID per line or separate them with commas or spaces.",
         multiline: true,
         default: "",
+        onChange: resetJoins,
         isValid(value: string) {
             return value.split(idSeparator).every(id => !id || SnowflakeUtils.isProbablyAValidSnowflake(id))
                 || "Enter valid Discord user IDs.";
@@ -48,7 +53,38 @@ const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         displayName: "Disconnect from voice",
         description: "Disconnect when someone on your list joins your channel. Turn this off to move to a random voice channel in the same server.",
-        default: false
+        default: false,
+        onChange: resetJoins
+    },
+    disconnectOnRepeat: {
+        type: OptionType.BOOLEAN,
+        displayName: "Disconnect after repeated joins",
+        description: "Disconnect if the same person follows you into consecutive voice channels. Changing channels yourself resets the count.",
+        default: true,
+        onChange: resetJoins,
+        hidden() {
+            return this.store.disconnectOnJoin;
+        }
+    },
+    joinLimit: {
+        type: OptionType.NUMBER,
+        description: "The first join counts. Set this to 3 to move twice and disconnect on the third join.",
+        min: 2,
+        default: 3,
+        hidden() {
+            return this.store.disconnectOnJoin || !this.store.disconnectOnRepeat;
+        },
+        isValid(value: number) {
+            return Number.isInteger(Number(value)) || "Enter a whole number.";
+        }
+    },
+    onlyOccupiedChannels: {
+        type: OptionType.BOOLEAN,
+        description: "Only join voice channels where at least one person is already connected. Bots don't count.",
+        default: false,
+        hidden() {
+            return this.store.disconnectOnJoin;
+        }
     },
     minimumFreeSlots: {
         type: OptionType.NUMBER,
@@ -71,6 +107,7 @@ export default definePlugin({
     authors: [EquicordDevs.irritably],
     tags: ["Voice", "Utility"],
     settings,
+    stop: resetJoins,
 
     contextMenus: {
         "user-context"(children, { user }: { user?: User; }) {
@@ -78,11 +115,11 @@ export default definePlugin({
 
             const ids = new Set(settings.store.userIds.split(idSeparator).filter(Boolean));
             const listed = ids.has(user.id);
-            const group = findGroupChildrenByChildId(["user-profile", "message-user"], children) ?? children;
-            group.push(
+            children.push(
                 <Menu.MenuItem
                     id="vc-anti-user-blacklist"
                     label={listed ? "Remove from Blacklist AntiUser" : "Add to Blacklist AntiUser"}
+                    color={listed ? undefined : "danger"}
                     action={() => {
                         if (listed) ids.delete(user.id);
                         else ids.add(user.id);
@@ -94,22 +131,32 @@ export default definePlugin({
     },
 
     flux: {
+        VOICE_CHANNEL_SELECT({ channelId }: { channelId: string | null; }) {
+            if (channelId !== lastMove?.channelId) resetJoins();
+        },
+
         VOICE_STATE_UPDATES({ voiceStates }: { voiceStates: VoiceState[]; }) {
             const currentId = SelectedChannelStore.getVoiceChannelId();
-            if (!currentId) return;
+            if (!currentId) return resetJoins();
 
             const joins = voiceStates.filter(state => state.channelId === currentId && state.oldChannelId !== currentId);
             if (!joins.length) return;
 
-            const { userIds, disconnectOnJoin, minimumFreeSlots } = settings.store;
+            const { userIds, disconnectOnJoin, disconnectOnRepeat, joinLimit, onlyOccupiedChannels, minimumFreeSlots } = settings.store;
             const avoided = new Set(userIds.split(idSeparator));
             const selfId = UserStore.getCurrentUser().id;
-            if (!joins.some(state => state.userId !== selfId && avoided.has(state.userId))) return;
+            const previous = lastMove?.channelId === currentId ? lastMove.counts : undefined;
+            const counts = new Map<string, number>();
+            for (const { userId } of joins) {
+                if (userId !== selfId && avoided.has(userId)) counts.set(userId, (previous?.get(userId) ?? 0) + 1);
+            }
+            if (!counts.size) return;
 
             const current = ChannelStore.getChannel(currentId);
             if (current.type !== ChannelType.GUILD_VOICE) return;
 
-            if (disconnectOnJoin) {
+            if (disconnectOnJoin || (disconnectOnRepeat && Math.max(...counts.values()) >= joinLimit)) {
+                resetJoins();
                 ChannelActions.selectVoiceChannel(null);
                 return;
             }
@@ -121,7 +168,8 @@ export default definePlugin({
 
                 const members = Object.values(VoiceStateStore.getVoiceStatesForChannel(channel.id) ?? {});
                 if (channel.userLimit && channel.userLimit - members.length < minimumFreeSlots) return false;
-                return !members.some(state => avoided.has(state.userId));
+                if (members.some(state => avoided.has(state.userId))) return false;
+                return !onlyOccupiedChannels || members.some(state => !UserStore.getUser(state.userId).bot);
             });
 
             if (!candidates.length) {
@@ -130,6 +178,7 @@ export default definePlugin({
             }
 
             const { channel } = candidates[Math.floor(Math.random() * candidates.length)];
+            if (disconnectOnRepeat) lastMove = { channelId: channel.id, counts };
             ChannelActions.selectVoiceChannel(channel.id);
         }
     }
