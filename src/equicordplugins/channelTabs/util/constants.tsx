@@ -5,7 +5,8 @@
  */
 
 import { definePluginSettings } from "@api/Settings";
-import { SettingsGroup, StartupTabs } from "@equicordplugins/channelTabs/components/ChannelTabsContainer";
+import { BookmarkBarKeybind, SettingsGroup, StartupTabs } from "@equicordplugins/channelTabs/components/ChannelTabsContainer";
+import { IS_MAC } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
 import { Logger } from "@utils/Logger";
 import { makeRange, OptionType } from "@utils/types";
@@ -62,9 +63,22 @@ export const settings = definePluginSettings({
         hidden: true
     },
     showBookmarkBar: {
-        description: "Show a bookmark bar below your tabs",
+        description: "Show a bookmark bar",
         type: OptionType.BOOLEAN,
         default: true
+    },
+    bookmarkBarKeybind: {
+        type: OptionType.COMPONENT,
+        component: BookmarkBarKeybind,
+        default: IS_MAC ? ["meta", "ctrl", "b"] : ["ctrl", "alt", "b"]
+    },
+    bookmarkBarPosition: {
+        type: OptionType.SELECT,
+        description: "Where to show the bookmark bar",
+        options: [
+            { label: "Top", value: "top", default: true },
+            { label: "Bottom", value: "bottom" }
+        ]
     },
     bookmarkFolderDropdown: {
         description: "Open folders on the bookmark bar as a dropdown that closes once you pick a bookmark",
@@ -72,7 +86,7 @@ export const settings = definePluginSettings({
         default: false
     },
     showBookmarks: {
-        description: "Show the bookmarks button in the header bar when the bookmark bar is hidden",
+        description: "Show the bookmarks button in the header bar. It bookmarks the current page when the bookmark bar is on and opens your bookmarks when it is off",
         type: OptionType.BOOLEAN,
         default: true
     },

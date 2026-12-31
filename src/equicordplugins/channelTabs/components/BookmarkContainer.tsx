@@ -7,7 +7,7 @@
 import { HeaderBarButton } from "@api/HeaderBar";
 import { ChevronSmallDownIcon, ChevronSmallLeftIcon, ChevronSmallRightIcon, ChevronSmallUpIcon, OpenExternalIcon, StarFilled, StarOutlined } from "@components/Icons";
 import { Text } from "@components/Text";
-import { Bookmark, BookmarkFolder, BookmarkPosition, BookmarkProps, Bookmarks, ChannelTabsStore, cl, findBookmark, getDiscordFolderIcon, getSavedPath, getTabPath, getViewedBookmark, isBookmarkFolder, openInTab, openSaved, settings, toSavedTab, UseBookmarkMethods, useBookmarks } from "@equicordplugins/channelTabs/util";
+import { Bookmark, BookmarkFolder, BookmarkPosition, BookmarkProps, Bookmarks, ChannelTabsStore, cl, findBookmark, getDiscordFolderIcon, getSavedLocation, getSavedPath, getTabPath, getViewedBookmark, isBookmarkFolder, openInTab, openSaved, settings, toSavedTab, UseBookmarkMethods, useBookmarks } from "@equicordplugins/channelTabs/util";
 import { CircleQuestionIcon, DiscoveryIcon, EnvelopeIcon, FriendsIcon, NitroIcon, QuestIcon, ShopIcon } from "@equicordplugins/channelTabs/util/icons";
 import { getGuildAcronym } from "@utils/discord";
 import { classes } from "@utils/misc";
@@ -286,7 +286,7 @@ function BookmarkBarItem({ isExpanded, onToggle, ...props }: BookmarkProps & {
     onToggle: (folder: BookmarkFolder) => void;
 }) {
     const { bookmark, index } = props;
-    const { bookmarkFolderDropdown } = settings.use(["bookmarkFolderDropdown"]);
+    const { bookmarkFolderDropdown, bookmarkBarPosition } = settings.use(["bookmarkFolderDropdown", "bookmarkBarPosition"]);
     const [isOpen, setIsOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
     const showInline = isExpanded && !bookmarkFolderDropdown;
@@ -310,7 +310,7 @@ function BookmarkBarItem({ isExpanded, onToggle, ...props }: BookmarkProps & {
 
     return (
         <Popout
-            position="bottom"
+            position={bookmarkBarPosition === "bottom" ? "top" : "bottom"}
             align="left"
             animation={Popout.Animation.NONE}
             shouldShow={isOpen}
@@ -343,7 +343,7 @@ function BookmarkBarItem({ isExpanded, onToggle, ...props }: BookmarkProps & {
 }
 
 export function BookmarkBar() {
-    const { showBookmarkBar } = settings.use(["showBookmarkBar"]);
+    const { showBookmarkBar, bookmarkBarPosition } = settings.use(["showBookmarkBar", "bookmarkBarPosition"]);
     const userId = useStateFromStores([UserStore], () => UserStore.getCurrentUser()?.id);
     const [bookmarks = [], methods] = useBookmarks(userId);
     const [expandedFolders, setExpandedFolders] = useState<BookmarkFolder[]>([]);
@@ -352,7 +352,7 @@ export function BookmarkBar() {
 
     return (
         <div
-            className={cl("bar")}
+            className={cl("bar", `bar-${bookmarkBarPosition}`)}
             onWheel={e => { e.currentTarget.scrollLeft += e.deltaY; }}
             onMouseDown={e => e.button === 1 && e.preventDefault()}
         >
@@ -387,7 +387,23 @@ export default function BookmarkButton() {
         return !!activeTab && !!findBookmark(bookmarks, getViewedBookmark() ?? getTabPath(activeTab));
     });
 
-    if (!showBookmarks || showBookmarkBar && bookmarks.length) return null;
+    if (!showBookmarks) return null;
+
+    if (showBookmarkBar) return (
+        <HeaderBarButton
+            icon={isSaved ? StarFilled : StarOutlined}
+            tooltip={isSaved ? "Remove from Bookmarks" : "Add to Bookmarks"}
+            onClick={() => {
+                const viewed = getViewedBookmark();
+                const location = viewed ? getSavedLocation({ guildId: "@me", channelId: viewed }) : ChannelTabsStore.getActiveTab();
+                if (!location) return;
+
+                const saved = findBookmark(bookmarks, viewed ?? getTabPath(location));
+                if (saved) methods.deleteBookmark(saved.index, saved.folderIndex);
+                else methods.addBookmark(toSavedTab(location));
+            }}
+        />
+    );
 
     return (
         <div className={cl("bookmark-button")}>
