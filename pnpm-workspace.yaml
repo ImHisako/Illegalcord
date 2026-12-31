@@ -68,7 +68,7 @@ allowedDeprecatedVersions:
 
 allowBuilds:
     esbuild: true
-pmOnFail: warn
+pmOnFail: download
 verifyDepsBeforeRun: prompt
 minimumReleaseAge: 7
 minimumReleaseAgeExclude:

@@ -44,6 +44,7 @@ export interface Settings {
     autoUpdateNotification: boolean;
     useQuickCss: boolean;
     eagerPatches: boolean;
+    blockPhoenix: boolean;
     disableBackgroundOptimization: boolean;
     enabledThemes: string[];
     enabledThemeLinks: string[];
@@ -58,6 +59,7 @@ export interface Settings {
     noRoundCorners: boolean;
     transparent: boolean;
     winCtrlQ: boolean;
+    minimizeOnClose: boolean;
     macosVibrancyStyle:
     | "content"
     | "fullscreen-ui"
@@ -109,6 +111,7 @@ const DefaultSettings: Settings = {
     autoUpdateNotification: true,
     useQuickCss: true,
     themeLinks: [],
+    blockPhoenix: true,
     disableBackgroundOptimization: true,
     eagerPatches: false, // Eagerly patching no longer works due to module factories with the same id being able to have different sources now.
     enabledThemes: [],
@@ -123,6 +126,7 @@ const DefaultSettings: Settings = {
     noRoundCorners: false,
     transparent: false,
     winCtrlQ: false,
+    minimizeOnClose: false,
     macosVibrancyStyle: undefined,
     windowsMaterial: "none",
     disableMinSize: false,

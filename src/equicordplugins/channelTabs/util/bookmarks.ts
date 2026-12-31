@@ -7,7 +7,8 @@
 import { ChannelStore, useCallback, UserStore } from "@webpack/common";
 
 import { bookmarkFolderColors, logger, settings } from "./constants";
-import { Bookmark, BookmarkFolder, Bookmarks, UseBookmark, UseBookmarkMethods } from "./types";
+import { getSavedLocation, getSavedPath } from "./tabs";
+import { Bookmark, BookmarkFolder, BookmarkPosition, Bookmarks, UseBookmark, UseBookmarkMethods } from "./types";
 
 export function isBookmarkFolder(bookmark: Bookmark | BookmarkFolder): bookmark is BookmarkFolder {
     return "bookmarks" in bookmark;
@@ -16,32 +17,26 @@ export function isBookmarkFolder(bookmark: Bookmark | BookmarkFolder): bookmark 
 export function bookmarkPlaceholderName(bookmark: Omit<Bookmark | BookmarkFolder, "name">) {
     if (isBookmarkFolder(bookmark as Bookmark | BookmarkFolder)) return "Folder";
 
-    const { channelId } = (bookmark as Bookmark);
+    const location = getSavedLocation(bookmark as Bookmark);
+    if (location?.kind === "route") return location.routeLabel;
 
-    // handle special synthetic pages
-    if (channelId?.startsWith("__")) {
-        const specialPagesMap: Record<string, string> = {
-            "__quests__": "Quests",
-            "__message-requests__": "Message Requests",
-            "__friends__": "Friends",
-            "__shop__": "Shop",
-            "__library__": "Library",
-            "__discovery__": "Discovery",
-            "__nitro__": "Nitro",
-            "__icymi__": "ICYMI",
-            "__activity__": "Activity",
-        };
-
-        return specialPagesMap[channelId] || "Special Page";
-    }
-
-    const channel = ChannelStore.getChannel(channelId);
+    const channel = ChannelStore.getChannel((bookmark as Bookmark).channelId);
 
     if (!channel) return "Bookmark";
     if (channel.name) return `#${channel.name}`;
     if (channel.recipients) return UserStore.getUser(channel.recipients?.[0])?.username
         ?? "Unknown User";
     return "Bookmark";
+}
+
+export function findBookmark(bookmarks: Bookmarks, path: string): BookmarkPosition | undefined {
+    for (const [index, bookmark] of bookmarks.entries()) {
+        if (isBookmarkFolder(bookmark)) {
+            const childIndex = bookmark.bookmarks.findIndex(b => getSavedPath(b) === path);
+            if (childIndex !== -1) return { index: childIndex, folderIndex: index };
+        }
+        else if (getSavedPath(bookmark) === path) return { index };
+    }
 }
 
 export function useBookmarks(userId: string): UseBookmark {
@@ -52,6 +47,10 @@ export function useBookmarks(userId: string): UseBookmark {
     const setBookmarks = useCallback((bookmarks: { [k: string]: Bookmarks; }) => {
         settings.store.bookmarks = bookmarks;
     }, []);
+
+    const getList = (folderIndex?: number) => folderIndex === undefined
+        ? bookmarks[userId]
+        : (bookmarks[userId][folderIndex] as BookmarkFolder).bookmarks;
 
     const methods = {
         addBookmark: (bookmark, folderIndex) => {
@@ -83,10 +82,10 @@ export function useBookmarks(userId: string): UseBookmark {
             });
             return length - 1;
         },
-        editBookmark(index, newBookmark) {
+        editBookmark(index, newBookmark, folderIndex) {
             if (!bookmarks) return;
             Object.entries(newBookmark).forEach(([k, v]) => {
-                bookmarks[userId][index][k] = v;
+                getList(folderIndex)[index][k] = v;
             });
             setBookmarks({
                 ...bookmarks
@@ -115,12 +114,11 @@ export function useBookmarks(userId: string): UseBookmark {
                 ...bookmarks
             });
         },
-        moveDraggedBookmarks(index1, index2) {
-            if (index1 < 0 || index2 > bookmarks[userId].length)
-                return logger.error(`Out of bounds drag (swap between indexes ${index1} and ${index2})`, bookmarks);
-
-            const firstItem = bookmarks[userId].splice(index1, 1)[0];
-            bookmarks[userId].splice(index2, 0, firstItem);
+        moveBookmark(from, to) {
+            const source = getList(from.folderIndex);
+            const target = getList(to.folderIndex);
+            const [bookmark] = source.splice(from.index, 1);
+            target.splice(source === target && from.index < to.index ? to.index - 1 : to.index, 0, bookmark);
 
             setBookmarks({
                 ...bookmarks

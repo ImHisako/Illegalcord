@@ -16,8 +16,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { LazyComponent } from "@utils/react";
-import { findByCode } from "@webpack";
 import { SVGProps } from "react";
 
 export const DiscordIcon = (props: React.PropsWithChildren<SVGProps<SVGSVGElement>>) => (
@@ -111,4 +109,12 @@ export const UnknownIcon = (props: React.PropsWithChildren<SVGProps<SVGSVGElemen
     </svg>
 );
 
-export const MobileIcon = LazyComponent(() => findByCode("M15.5 1h-8C6.12 1 5 2.12 5 3.5v17C5 21.88 6.12 23 7.5 23h8c1.38"));
+export const MobileIcon = (props: React.PropsWithChildren<SVGProps<SVGSVGElement>>) => (
+    <svg
+        {...props}
+        fill="currentColor"
+        viewBox="0 0 24 24"
+    >
+        <path fillRule="evenodd" d="M7 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H7Zm0 3h10v12H7V5Zm4 14h2v1.5h-2V19Z" />
+    </svg>
+);

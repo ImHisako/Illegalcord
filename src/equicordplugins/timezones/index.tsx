@@ -12,6 +12,7 @@ import { showNotification } from "@api/Notifications";
 import { definePluginSettings, migratePluginSetting } from "@api/Settings";
 import { Button } from "@components/Button";
 import ErrorBoundary from "@components/ErrorBoundary";
+import { ClockIcon } from "@components/Icons";
 import { Devs } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
 import { Message, User } from "@vencord/discord-types";
@@ -54,6 +55,12 @@ export const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         displayName: "24h Time",
         description: "Show time in 24h format",
+        default: false
+    },
+
+    showDayOfWeek: {
+        type: OptionType.BOOLEAN,
+        description: "Show the day of the week next to time.",
         default: false
     },
 
@@ -209,7 +216,11 @@ const TimestampComponent = ErrorBoundary.wrap(({ userId, timestamp, type }: Prop
 
     if (!timezone) return null;
 
-    const shortTime = getTime(timezone, currentTime, { hour: "numeric", minute: "numeric" });
+    const shortTime = getTime(timezone, currentTime, {
+        weekday: settings.store.showDayOfWeek ? "short" : undefined,
+        hour: "numeric",
+        minute: "numeric"
+    });
     let displayTime = shortTime;
     let isLocal = false;
 
@@ -265,6 +276,8 @@ const userContextMenuPatch: NavContextMenuPatchCallback = (children, { user }: {
     const setTimezoneItem = (
         <Menu.MenuItem
             label="Set Local Timezone"
+            icon={ClockIcon}
+            leadingAccessory={{ type: "icon", icon: ClockIcon }}
             id="set-timezone"
             action={() => openModal(modalProps => <SetTimezoneModal userId={user.id} modalProps={modalProps} />)}
         />

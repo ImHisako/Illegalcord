@@ -132,6 +132,12 @@ export const settings = definePluginSettings({
         description: "Always log DMs",
     },
 
+    alwaysLogMentions: {
+        default: true,
+        type: OptionType.BOOLEAN,
+        description: "Always log messages that mention you, including @everyone and role mentions, even if the server is not whitelisted.",
+    },
+
     alwaysLogCurrentChannel: {
         default: true,
         type: OptionType.BOOLEAN,
@@ -141,7 +147,7 @@ export const settings = definePluginSettings({
     permanentlyRemoveLogByDefault: {
         default: false,
         type: OptionType.BOOLEAN,
-        description: "Vencord's base MessageLogger remove log button wiil delete logs permanently",
+        description: "Vencord's base MessageLogger remove log button will delete logs permanently",
     },
 
     hideMessageFromMessageLoggers: {
@@ -153,12 +159,20 @@ export const settings = definePluginSettings({
     ShowLogsButton: {
         default: true,
         type: OptionType.BOOLEAN,
-        description: "Toggle to whenever show the toolbox or not",
-        restartNeeded: true,
+        description: "Show a button that opens the logs.",
+    },
+
+    logsButtonLocation: {
+        type: OptionType.SELECT,
+        description: "Where to show the logs button.",
+        options: [
+            { label: "Title bar", value: "titlebar", default: true },
+            { label: "Next to the search bar", value: "toolbar" },
+        ],
     },
 
     ShowWhereMessageIsFrom: {
-        default: false,
+        default: true,
         type: OptionType.BOOLEAN,
         description: "Show message channel/author name and server name",
     },

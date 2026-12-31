@@ -20,8 +20,8 @@ import { isPluginEnabled } from "@api/PluginManager";
 import { definePluginSettings, migratePluginToSettings, Settings } from "@api/Settings";
 import ErrorBoundary from "@components/ErrorBoundary";
 import { getCustomColorString } from "@equicordplugins/customUserColors";
-import { getNameColor } from "@plugins/editUsers/data";
-import { useUserAvatarURL } from "@plugins/editUsers/images";
+import { getNameColor } from "@equicordplugins/editEverything/data";
+import { useUserAvatarURL } from "@equicordplugins/editEverything/images";
 import showMeYourName from "@plugins/showMeYourName";
 import { Devs, EquicordDevs } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
@@ -146,7 +146,10 @@ const TypingUser = ErrorBoundary.wrap(function TypingUser({ user, guildId }: Typ
         <strong
             className={cl("user")}
             role="button"
-            onClick={() => openUserProfile(user.id)}
+            onClick={e => {
+                e.stopPropagation();
+                openUserProfile(user.id);
+            }}
             style={{
                 color: settings.store.showRoleColors ? getNameColor(user.id, roleColor) ?? roleColor : undefined,
             }}

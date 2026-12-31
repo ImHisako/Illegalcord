@@ -25,6 +25,11 @@ export default definePluginSettings({
         description: "Also show a notice at the top of your screen when removed (use this if you don't want to miss any notifications).",
         default: false
     },
+    openDms: {
+        type: OptionType.BOOLEAN,
+        description: "Open your DMs with the user instead of their profile when clicking a notification.",
+        default: false
+    },
     offlineRemovals: {
         type: OptionType.BOOLEAN,
         description: "Notify you when starting discord if you were removed while offline.",
@@ -53,6 +58,11 @@ export default definePluginSettings({
     roles: {
         type: OptionType.BOOLEAN,
         description: "Notify when a role is removed from you",
+        default: true
+    },
+    addedRoles: {
+        type: OptionType.BOOLEAN,
+        description: "Notify when a role is given to you",
         default: true
     }
 });

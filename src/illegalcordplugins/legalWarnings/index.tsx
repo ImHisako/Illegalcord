@@ -169,11 +169,11 @@ export default definePlugin({
             return React.createElement(element.type, { ...element.props, key: element.key ?? undefined }, children);
         }
 
-        const ProtectedPluginsTab = ErrorBoundary.wrap(() => wrapCards(PluginsTab()), { noop: true });
+        const ProtectedPluginsTab = ErrorBoundary.wrap((props: Parameters<typeof PluginsTab>[0]) => wrapCards(PluginsTab(props)), { noop: true });
         toolboxPluginsTab = ProtectedPluginsTab;
         const wrappedBuildEntry: typeof buildEntry = (options: Parameters<typeof buildEntry>[0]) => {
             return buildEntry.call(SettingsPlugin, active && options.key === "equicord_plugins"
-                ? { ...options, Component: ProtectedPluginsTab }
+                ? { ...options, Component: () => <ProtectedPluginsTab query={options.useSearchTerms?.()[0]} /> }
                 : options);
         };
         SettingsPlugin.buildEntry = wrappedBuildEntry;

@@ -8,12 +8,12 @@ import { findGroupChildrenByChildId, NavContextMenuPatchCallback } from "@api/Co
 import { FolderIcon, InfoIcon, LinkIcon, PencilIcon, PlusIcon, RemixIcon, TrashIcon } from "@components/Icons";
 import { settings } from "@equicordplugins/gifCollections/settings";
 import { Gif } from "@equicordplugins/gifCollections/types";
-import { addToCollection, cache_collections, deleteCollection, getGifById, getItemCollectionNameFromId, removeFromCollection } from "@equicordplugins/gifCollections/utils/collectionManager";
+import { addToCollection, cache_collections, createCollection, deleteCollection, getGifById, getItemCollectionNameFromId, removeFromCollection, renameCollection } from "@equicordplugins/gifCollections/utils/collectionManager";
 import { getGif } from "@equicordplugins/gifCollections/utils/getGif";
 import { stripPrefix } from "@equicordplugins/gifCollections/utils/misc";
 import { uuidv4 } from "@equicordplugins/gifCollections/utils/uuidv4";
 import { copyToClipboard } from "@utils/clipboard";
-import { Alerts, FluxDispatcher, Menu, showToast } from "@webpack/common";
+import { Alerts, FluxDispatcher, GIFPickerViewStore, Menu, showToast } from "@webpack/common";
 
 import { openCollectionInfoModal, openCreateCollectionModal, openGifInfoModal, openMoveToCollectionModal, openRenameCollectionModal } from "./modals";
 
@@ -46,7 +46,7 @@ function AddToCollectionMenu(gif: Gif) {
                 label="Create Collection"
                 icon={PlusIcon}
                 leadingAccessory={{ type: "icon", icon: PlusIcon }}
-                action={() => openCreateCollectionModal(gif)}
+                action={() => openCreateCollectionModal(name => createCollection(name, [gif]))}
             />
         </Menu.MenuItem>
     );
@@ -103,7 +103,7 @@ export function RemoveItemContextMenuItems({ type, nameOrId }: { type: "collecti
                         label="Rename"
                         icon={PencilIcon}
                         leadingAccessory={{ type: "icon", icon: PencilIcon }}
-                        action={() => openRenameCollectionModal(nameOrId)}
+                        action={() => openRenameCollectionModal(nameOrId, newName => renameCollection(nameOrId, newName))}
                     />
                 </>
             )}
@@ -155,7 +155,8 @@ export function RemoveItemContextMenuItems({ type, nameOrId }: { type: "collecti
                     const doDelete = async () => {
                         if (type === "collection") {
                             deleteCollection(nameOrId);
-                            FluxDispatcher.dispatch({ type: "GIF_PICKER_QUERY", query: "" });
+                            // The redesigned picker can have another category open, clearing the query would empty it
+                            if (["", nameOrId].includes(GIFPickerViewStore.getQuery())) FluxDispatcher.dispatch({ type: "GIF_PICKER_QUERY", query: "" });
                         } else {
                             const collectionName = getItemCollectionNameFromId(nameOrId);
                             await removeFromCollection(nameOrId);

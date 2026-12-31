@@ -1,0 +1,176 @@
+.vc-editEverything-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.vc-editEverything-modal > .vc-form-switch-wrapper,
+.vc-editEverything-switches > :last-child {
+    margin-bottom: 0;
+}
+
+.vc-editEverything-backup {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.vc-editEverything-tabBar {
+    gap: 20px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.vc-editEverything-tab {
+    padding-bottom: 10px;
+}
+
+.vc-editEverything-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.vc-editEverything-section h5,
+.vc-editEverything-section p,
+.vc-editEverything-cosmeticLabel p {
+    margin: 0;
+}
+
+.vc-editEverything-description {
+    color: var(--text-subtle);
+}
+
+.vc-editEverything-preview {
+    display: block;
+    object-fit: cover;
+    border: 1px solid var(--border-subtle);
+    box-sizing: border-box;
+}
+
+.vc-editEverything-avatar {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.vc-editEverything-banner {
+    width: 100%;
+    height: 120px;
+    border-radius: var(--radius-sm, 8px);
+}
+
+.vc-editEverything-avatarRow,
+.vc-editEverything-colourRow,
+.vc-editEverything-cosmeticRow,
+.vc-editEverything-inputRow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.vc-editEverything-colourPicker {
+    display: flex;
+    align-items: center;
+}
+
+.vc-editEverything-disabled {
+    pointer-events: none;
+    opacity: 0.5;
+}
+
+.vc-editEverything-colourValue,
+.vc-editEverything-cosmeticLabel,
+.vc-editEverything-inputRow > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.vc-editEverything-cosmeticList {
+    overflow: hidden;
+}
+
+.vc-editEverything-cosmeticRow {
+    min-height: 48px;
+    padding: 10px 12px;
+    box-sizing: border-box;
+}
+
+.vc-editEverything-cosmeticRow + .vc-editEverything-cosmeticRow {
+    border-top: 1px solid var(--border-subtle);
+}
+
+.vc-editEverything-cosmeticLabel {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+}
+
+.vc-editEverything-decorationPreview {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.vc-editEverything-shopButton {
+    align-self: flex-start;
+}
+
+.vc-editEverything-edits {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.vc-editEverything-edits p {
+    margin: 0;
+}
+
+.vc-editEverything-editHeader {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+}
+
+.vc-editEverything-editName {
+    flex: 1;
+    overflow-wrap: anywhere;
+}
+
+.vc-editEverything-editBody {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+}
+
+.vc-editEverything-editHeader + .vc-editEverything-editBody {
+    border-top: 1px solid var(--border-subtle);
+}
+
+.vc-editEverything-editRow,
+.vc-editEverything-editActions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.vc-editEverything-editValue {
+    flex: 1;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.vc-editEverything-editImage {
+    width: 32px;
+    height: 32px;
+    object-fit: cover;
+    border-radius: 4px;
+}
+
+.vc-editEverything-note {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

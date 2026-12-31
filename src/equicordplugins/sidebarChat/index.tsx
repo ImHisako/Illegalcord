@@ -7,6 +7,7 @@
 import { NavContextMenuPatchCallback } from "@api/ContextMenu";
 import { HeaderBarButton } from "@api/HeaderBar";
 import ErrorBoundary from "@components/ErrorBoundary";
+import { WindowTopOutlineIcon } from "@components/Icons";
 import { Devs, EquicordDevs } from "@utils/constants";
 import { classNameFactory } from "@utils/css";
 import { getCurrentChannel } from "@utils/discord";
@@ -75,7 +76,7 @@ const SidebarComponents = mapMangledModuleLazy("ChannelChatResizableSidebar", {
 });
 const ChannelHeader = findComponentByCodeLazy("`channel-${");
 const PopoutWindow = findComponentByCodeLazy("Missing guestWindow reference");
-const FullChannelView = findComponentByCodeLazy("showFollowButton:");
+const FullChannelView = findComponentByCodeLazy("providedChannel:");
 const WanderingCubesLoading = findComponentByCodeLazy('="wanderingCubes"');
 
 const ChatInputTypes = findByPropsLazy("FORM", "NORMAL");
@@ -247,6 +248,8 @@ const createSidebarChatContextMenuItem = (id: string, guildId: string | null) =>
         <Menu.MenuItem
             id={`vc-sidebar-chat-${id}`}
             label={"Open Sidebar Chat"}
+            icon={WindowTopOutlineIcon}
+            leadingAccessory={{ type: "icon", icon: WindowTopOutlineIcon }}
             action={() => {
                 FluxDispatcher.dispatch({
                     // @ts-ignore
@@ -264,6 +267,8 @@ const createPopoutChatContextMenuItem = (id: string, label: string, action: () =
         <Menu.MenuItem
             id={`vc-sidebar-chat-popout-${id}`}
             label={label}
+            icon={WindowLaunchIcon}
+            leadingAccessory={{ type: "icon", icon: WindowLaunchIcon }}
             action={() => {
                 void action();
             }}

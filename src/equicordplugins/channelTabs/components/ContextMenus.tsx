@@ -4,31 +4,32 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { NavContextMenuPatchCallback } from "@api/ContextMenu";
 import { Button } from "@components/Button";
 import { Heading } from "@components/Heading";
-import { BookCheckIcon, OpenExternalIcon, PencilIcon, StarFilled, StarOutlined, TrashIcon, UnsendIcon, WindowTopOutlineIcon, XLargeBoldIcon } from "@components/Icons";
+import { BookCheckIcon, BookmarkIcon, FolderIcon, HistoryIcon, OpenExternalIcon, PencilIcon, StarFilled, TrashIcon, XSmallIcon } from "@components/Icons";
 import { Paragraph } from "@components/Paragraph";
 import { Text } from "@components/Text";
-import { bookmarkFolderColors, bookmarkPlaceholderName, closeOtherTabs, closeTab, closeTabsToTheLeft, closeTabsToTheRight, createTab, getDiscordFolderIcon, getDiscordFolderIconNames, hasClosedTabs, isBookmarkFolder, openedTabs, reopenClosedTab, settings, toggleCompactTab } from "@equicordplugins/channelTabs/util";
-import { Bookmark, BookmarkFolder, Bookmarks, ChannelTabsProps, UseBookmarkMethods } from "@equicordplugins/channelTabs/util/types";
+import { bookmarkFolderColors, bookmarkPlaceholderName, ChannelTabsStore, findBookmark, getDiscordFolderIcon, getDiscordFolderIconNames, getSavedPath, getTabPath, isBookmarkFolder, openInTab, settings, TabActions, toSavedTab, useBookmarks } from "@equicordplugins/channelTabs/util";
+import { Bookmark, BookmarkFolder, BookmarkProps, Bookmarks, Tab } from "@equicordplugins/channelTabs/util/types";
 import { getIntlMessage } from "@utils/discord";
 import { Margins } from "@utils/margins";
 import { RenderModalProps } from "@vencord/discord-types";
-import { ChannelStore, closeModal, ColorPicker, FluxDispatcher, Menu, Modal, openModal, ReadStateStore, ReadStateUtils, Select, TextInput, useMemo, useState } from "@webpack/common";
-
-const legacyFolderColors: Record<string, string> = {
-    "var(--channeltabs-red)": bookmarkFolderColors.Red,
-    "var(--channeltabs-blue)": bookmarkFolderColors.Blue,
-    "var(--channeltabs-yellow)": bookmarkFolderColors.Yellow,
-    "var(--channeltabs-green)": bookmarkFolderColors.Green,
-    "var(--channeltabs-black)": bookmarkFolderColors.Black,
-    "var(--channeltabs-white)": bookmarkFolderColors.White,
-    "var(--channeltabs-orange)": bookmarkFolderColors.Orange,
-    "var(--channeltabs-pink)": bookmarkFolderColors.Pink
-};
+import { ChannelStore, closeModal, ColorPicker, FluxDispatcher, Menu, Modal, openModal, ReadStateStore, ReadStateUtils, Select, TextInput, useMemo, UserStore, useState } from "@webpack/common";
 
 const normalizeFolderColor = (color?: string) => {
     if (!color) return bookmarkFolderColors.Black;
+
+    const legacyFolderColors: Record<string, string> = {
+        "var(--channeltabs-red)": bookmarkFolderColors.Red,
+        "var(--channeltabs-blue)": bookmarkFolderColors.Blue,
+        "var(--channeltabs-yellow)": bookmarkFolderColors.Yellow,
+        "var(--channeltabs-green)": bookmarkFolderColors.Green,
+        "var(--channeltabs-black)": bookmarkFolderColors.Black,
+        "var(--channeltabs-white)": bookmarkFolderColors.White,
+        "var(--channeltabs-orange)": bookmarkFolderColors.Orange,
+        "var(--channeltabs-pink)": bookmarkFolderColors.Pink
+    };
     return legacyFolderColors[color] ?? color;
 };
 
@@ -42,29 +43,6 @@ const intToColor = (value: number | null) =>
     value == null
         ? bookmarkFolderColors.Black
         : `#${value.toString(16).padStart(6, "0")}`;
-
-export function BasicContextMenu() {
-    const { showBookmarkBar } = settings.use(["showBookmarkBar"]);
-
-    return (
-        <Menu.Menu
-            navId="channeltabs-context"
-            onClose={() => FluxDispatcher.dispatch({ type: "CONTEXT_MENU_CLOSE" })}
-            aria-label="ChannelTabs Context Menu"
-        >
-            <Menu.MenuGroup>
-                <Menu.MenuCheckboxItem
-                    checked={showBookmarkBar}
-                    id="show-bookmark-bar"
-                    label="Bookmark Bar"
-                    action={() => {
-                        settings.store.showBookmarkBar = !settings.store.showBookmarkBar;
-                    }}
-                />
-            </Menu.MenuGroup>
-        </Menu.Menu>
-    );
-}
 
 function FolderGlyph({ color, iconName }: { color: string; iconName?: string; }) {
     const IconComponent = getDiscordFolderIcon(iconName);
@@ -328,7 +306,7 @@ function AddToFolderModal({ modalProps, modalKey, bookmarks, onSave }: {
         <Modal
             {...modalProps}
             size="sm"
-            title={<Text size="lg" weight="semibold">Add Bookmark to Folder</Text>}
+            title={<Text size="lg" weight="semibold">Move to Folder</Text>}
             actions={[
                 {
                     text: "Save",
@@ -401,9 +379,8 @@ function DeleteFolderConfirmationModal({ modalProps, modalKey, onConfirm }: {
     );
 }
 
-export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: Bookmarks, index: number, methods: UseBookmarkMethods; }) {
-    const { showBookmarkBar, bookmarkNotificationDot } = settings.use(["showBookmarkBar", "bookmarkNotificationDot"]);
-    const bookmark = bookmarks[index];
+export function BookmarkContextMenu({ bookmark, bookmarks, index, folderIndex, methods }: BookmarkProps) {
+    const { bookmarkNotificationDot } = settings.use(["bookmarkNotificationDot"]);
     const isFolder = isBookmarkFolder(bookmark);
 
     return (
@@ -426,17 +403,17 @@ export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: 
                 {isFolder
                     ? <Menu.MenuItem
                         id="open-all-in-folder"
-                        label={"Open All Bookmarks"}
+                        label="Open All in Tabs"
                         icon={StarFilled}
                         leadingAccessory={{ type: "icon", icon: StarFilled }}
-                        action={() => bookmark.bookmarks.forEach(b => createTab(b))}
+                        action={() => bookmark.bookmarks.forEach(b => openInTab(getSavedPath(b), false))}
                     />
                     : < Menu.MenuItem
                         id="open-in-tab"
                         label={"Open in New Tab"}
                         icon={OpenExternalIcon}
                         leadingAccessory={{ type: "icon", icon: OpenExternalIcon }}
-                        action={() => createTab(bookmark)}
+                        action={() => openInTab(getSavedPath(bookmark), false)}
                     />
                 }
             </Menu.MenuGroup>
@@ -456,7 +433,7 @@ export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: 
                                     methods.editBookmark(index, {
                                         name,
                                         ...(isFolder && { iconColor: normalizeFolderColor(color), iconName })
-                                    });
+                                    }, folderIndex);
                                     closeModal(key);
                                 }
                                 }
@@ -481,12 +458,12 @@ export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: 
                                     }}
                                 />);
                         }
-                        else methods.deleteBookmark(index);
+                        else methods.deleteBookmark(index, folderIndex);
                     }}
                 />
                 <Menu.MenuItem
                     id="add-to-folder"
-                    label="Add Bookmark to Folder"
+                    label="Move to Folder"
                     icon={PencilIcon}
                     leadingAccessory={{ type: "icon", icon: PencilIcon }}
                     disabled={isFolder}
@@ -496,13 +473,13 @@ export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: 
                                 modalProps={modalProps}
                                 modalKey={key}
                                 bookmarks={bookmarks}
-                                onSave={(index, folderName, folderColor, iconName) => {
-                                    if (index === -1) {
-                                        const folderIndex = methods.addFolder(folderName, normalizeFolderColor(folderColor), iconName);
-                                        methods.addBookmark(bookmark as Bookmark, folderIndex);
-                                    }
-                                    else methods.addBookmark(bookmark as Bookmark, index);
-                                    methods.deleteBookmark(bookmarks.indexOf(bookmark));
+                                onSave={(targetIndex, folderName, folderColor, iconName) => {
+                                    methods.moveBookmark({ index, folderIndex }, {
+                                        index: Infinity,
+                                        folderIndex: targetIndex === -1
+                                            ? methods.addFolder(folderName, normalizeFolderColor(folderColor), iconName)
+                                            : targetIndex
+                                    });
                                     closeModal(key);
                                 }
                                 }
@@ -510,109 +487,74 @@ export function BookmarkContextMenu({ bookmarks, index, methods }: { bookmarks: 
                         );
                     }}
                 />
-            </Menu.MenuGroup>
-            <Menu.MenuGroup>
-                <Menu.MenuCheckboxItem
-                    checked={showBookmarkBar}
-                    id="show-bookmark-bar"
-                    label="Bookmark Bar"
-                    icon={StarOutlined}
-                    leadingAccessory={{ type: "icon", icon: StarOutlined }}
-                    action={() => {
-                        settings.store.showBookmarkBar = !settings.store.showBookmarkBar;
-                    }}
-                />
-            </Menu.MenuGroup>
-        </Menu.Menu>
-    );
-}
-
-export function TabContextMenu({ tab }: { tab: ChannelTabsProps; }) {
-    const channel = ChannelStore.getChannel(tab.channelId);
-    const [compact, setCompact] = useState(tab.compact);
-    const { showBookmarkBar } = settings.use(["showBookmarkBar"]);
-
-    return (
-        <Menu.Menu
-            navId="channeltabs-tab-context"
-            onClose={() => FluxDispatcher.dispatch({ type: "CONTEXT_MENU_CLOSE" })}
-            aria-label="ChannelTabs Tab Context Menu"
-        >
-            <Menu.MenuGroup>
-                {channel &&
+                {folderIndex !== undefined &&
                     <Menu.MenuItem
-                        id="mark-as-read"
-                        label={getIntlMessage("MARK_AS_READ")}
-                        icon={BookCheckIcon}
-                        leadingAccessory={{ type: "icon", icon: BookCheckIcon }}
-                        disabled={!ReadStateStore.hasUnread(channel.id)}
-                        action={() => ReadStateUtils.ackChannel(channel)}
+                        id="remove-from-folder"
+                        label="Remove from Folder"
+                        icon={FolderIcon}
+                        leadingAccessory={{ type: "icon", icon: FolderIcon }}
+                        action={() => methods.moveBookmark({ index, folderIndex }, { index: Infinity })}
                     />
                 }
-                <Menu.MenuCheckboxItem
-                    checked={compact}
-                    id="toggle-compact-tab"
-                    label="Compact"
-                    icon={WindowTopOutlineIcon}
-                    leadingAccessory={{ type: "icon", icon: WindowTopOutlineIcon }}
-                    action={() => {
-                        setCompact(compact => !compact);
-                        toggleCompactTab(tab.id);
-                    }}
-                />
-            </Menu.MenuGroup>
-            {openedTabs.length !== 1 && <Menu.MenuGroup>
-                <Menu.MenuItem
-                    id="close-tab"
-                    label="Close Tab"
-                    icon={XLargeBoldIcon}
-                    leadingAccessory={{ type: "icon", icon: XLargeBoldIcon }}
-                    action={() => closeTab(tab.id)}
-                />
-                <Menu.MenuItem
-                    id="close-other-tabs"
-                    label="Close Other Tabs"
-                    icon={XLargeBoldIcon}
-                    leadingAccessory={{ type: "icon", icon: XLargeBoldIcon }}
-                    action={() => closeOtherTabs(tab.id)}
-                />
-                <Menu.MenuItem
-                    id="close-right-tabs"
-                    label="Close Tabs to the Right"
-                    icon={XLargeBoldIcon}
-                    leadingAccessory={{ type: "icon", icon: XLargeBoldIcon }}
-                    disabled={openedTabs.indexOf(tab) === openedTabs.length - 1}
-                    action={() => closeTabsToTheRight(tab.id)}
-                />
-                <Menu.MenuItem
-                    id="close-left-tabs"
-                    label="Close Tabs to the Left"
-                    icon={XLargeBoldIcon}
-                    leadingAccessory={{ type: "icon", icon: XLargeBoldIcon }}
-                    disabled={openedTabs.indexOf(tab) === 0}
-                    action={() => closeTabsToTheLeft(tab.id)}
-                />
-                <Menu.MenuItem
-                    id="reopen-closed-tab"
-                    label="Reopen Closed Tab"
-                    icon={UnsendIcon}
-                    leadingAccessory={{ type: "icon", icon: UnsendIcon }}
-                    disabled={!hasClosedTabs()}
-                    action={() => reopenClosedTab()}
-                />
-            </Menu.MenuGroup>}
-            <Menu.MenuGroup>
-                <Menu.MenuCheckboxItem
-                    checked={showBookmarkBar}
-                    id="show-bookmark-bar"
-                    label="Bookmark Bar"
-                    icon={StarOutlined}
-                    leadingAccessory={{ type: "icon", icon: StarOutlined }}
-                    action={() => {
-                        settings.store.showBookmarkBar = !settings.store.showBookmarkBar;
-                    }}
-                />
             </Menu.MenuGroup>
         </Menu.Menu>
     );
 }
+
+export const tabContextMenuPatch: NavContextMenuPatchCallback = (children, { tab }: { tab: Tab; }) => {
+    const [bookmarks = [], methods] = useBookmarks(UserStore.getCurrentUser().id);
+    const channel = tab.kind === "channel" && ChannelStore.getChannel(tab.channelId);
+    const tabs = ChannelTabsStore.getTabs();
+    const leftTabs = tabs.slice(0, tabs.findIndex(t => t.id === tab.id)).filter(t => !t.pinned);
+
+    children.push(
+        <Menu.MenuGroup>
+            {channel &&
+                <Menu.MenuItem
+                    id="vc-channeltabs-mark-as-read"
+                    label={getIntlMessage("MARK_AS_READ")}
+                    icon={BookCheckIcon}
+                    leadingAccessory={{ type: "icon", icon: BookCheckIcon }}
+                    disabled={!ReadStateStore.hasUnread(channel.id)}
+                    action={() => ReadStateUtils.ackChannel(channel)}
+                />
+            }
+            <Menu.MenuCheckboxItem
+                checked={!!tab.compact}
+                id="vc-channeltabs-compact"
+                label="Compact"
+                action={() => FluxDispatcher.dispatch({ type: "VC_CHANNEL_TABS_TOGGLE_COMPACT", tabId: tab.id })}
+            />
+            {leftTabs.length > 0 &&
+                <Menu.MenuItem
+                    id="vc-channeltabs-close-left"
+                    label="Close Tabs to the Left"
+                    icon={XSmallIcon}
+                    leadingAccessory={{ type: "icon", icon: XSmallIcon }}
+                    action={() => {
+                        if (leftTabs.some(t => t.id === ChannelTabsStore.getActiveTab()?.id)) TabActions.switchToTab(tab.id, "tab_click");
+                        leftTabs.forEach(t => TabActions.closeTab(t.id, "context_menu"));
+                    }}
+                />
+            }
+            <Menu.MenuItem
+                id="vc-channeltabs-reopen"
+                label="Reopen Closed Tab"
+                icon={HistoryIcon}
+                leadingAccessory={{ type: "icon", icon: HistoryIcon }}
+                disabled={!ChannelTabsStore.getRecentlyClosed().length}
+                action={() => TabActions.reopenClosedTab()}
+            />
+        </Menu.MenuGroup>,
+        <Menu.MenuGroup>
+            <Menu.MenuItem
+                id="vc-channeltabs-add-bookmark"
+                label="Add to Bookmarks"
+                icon={BookmarkIcon}
+                leadingAccessory={{ type: "icon", icon: BookmarkIcon }}
+                disabled={!!findBookmark(bookmarks, getTabPath(tab))}
+                action={() => methods.addBookmark(toSavedTab(tab))}
+            />
+        </Menu.MenuGroup>
+    );
+};
